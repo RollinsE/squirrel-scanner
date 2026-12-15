@@ -1,1 +1,11 @@
--r requirements-prod.txt
+# Colab already ships torch, torchvision, numpy, opencv, pillow and PyYAML.
+# Installing pinned copies of those would replace Colab's own versions and can
+# force a runtime restart, so only the missing packages are listed here.
+ultralytics>=8.3.0
+roboflow>=1.1.0
+# Model export (ONNX / OpenVINO). Installed up front so Ultralytics does not
+# install them mid-run and ask for a runtime restart.
+onnx>=1.12.0,<2.0.0
+onnxslim>=0.1.82
+onnxruntime
+openvino>=2024.0.0

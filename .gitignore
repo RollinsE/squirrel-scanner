@@ -52,3 +52,9 @@ build/
 Thumbs.db
 .vscode/
 .idea/
+
+# app builds
+.venv-app/
+space_upload/
+dist/
+build/

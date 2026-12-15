@@ -9,6 +9,7 @@ import yaml
 from PIL import Image
 
 from src.logger import log_stage, component_stage
+from src.progress import progress
 
 
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
@@ -334,7 +335,7 @@ def _scan_split(
     out["images"] = len(image_files)
     out["label_files"] = len(label_files)
 
-    for img_path in image_files:
+    for img_path in progress(image_files, f"Checking {split} images"):
         img_err = _verify_image(img_path)
         if img_err is not None:
             out["bad_images"] += 1
@@ -400,7 +401,7 @@ def _scan_split(
         if file_has_error:
             out["bad_label_files"] += 1
 
-    for label_path in label_files:
+    for label_path in progress(label_files, f"Checking {split} labels", unit="file"):
         stem = os.path.splitext(os.path.basename(label_path))[0]
         img_path = _find_image_for_stem(images_dir, stem)
         if img_path is None:
@@ -480,7 +481,7 @@ def auto_fix_yolo_detection_dataset(
             report["files_scanned"] += len(label_files)
             split_summary["label_files_scanned"] = len(label_files)
 
-            for label_path in label_files:
+            for label_path in progress(label_files, f"Fixing {split} labels", unit="file"):
                 stem = os.path.splitext(os.path.basename(label_path))[0]
                 matching_image = _find_image_for_stem(images_dir, stem)
 

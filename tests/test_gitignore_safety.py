@@ -9,7 +9,3 @@ def test_gitignore_blocks_large_runtime_files():
     for pattern in ["datasets/", "data/", "experiments/", "*.pt", "*.pth", "*.onnx", "*.engine", ".env"]:
         assert pattern in gitignore
 
-
-def test_gui_numpy_requirement_preserved():
-    req = (ROOT / "requirements-guiscan.txt").read_text(encoding="utf-8")
-    assert "numpy>=2.3" in req

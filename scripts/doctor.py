@@ -17,9 +17,9 @@ def exists(path: str) -> bool:
 def main() -> int:
     checks = {
         "main.py": exists("main.py"),
-        "scanner_gui.py": exists("scanner_gui.py"),
+        "app": exists("app/launcher.py"),
         "src package": exists("src/__init__.py"),
-        "GUI requirements": exists("requirements-guiscan.txt"),
+        "app requirements": exists("requirements-app.txt"),
         "pipeline requirements": exists("requirements-prod.txt"),
         "README": exists("README.md"),
         "gitignore": exists(".gitignore"),
