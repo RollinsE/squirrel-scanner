@@ -1,6 +1,6 @@
 # Training and command-line reference
 
-Everything here can also be done from the Colab notebook, [`notebooks/train_colab.ipynb`](../notebooks/train_colab.ipynb), which is the easiest way to train. This page covers the same steps from the command line, and what each output means.
+How to prepare datasets, train, evaluate and export models from the command line, locally or in Google Colab, and what each output means.
 
 ## Setup
 
@@ -14,11 +14,11 @@ pip install -r requirements-prod.txt
 
 In Colab, `pip install -r requirements-colab.txt` adds only Ultralytics and Roboflow; Colab has the rest.
 
-Set your Roboflow API key as an environment variable (`ROBOFLOW_API_KEY`), or in Colab's **Secrets** panel, where the notebook reads it. Never commit it.
+Set your Roboflow API key as an environment variable (`ROBOFLOW_API_KEY`). Never commit it.
 
 ## Quick start
 
-The commands below use local folders. In Colab, use the notebook or the Colab paths shown in [Colab notes](#colab-notes).
+The commands below use local folders. In Colab, use the paths shown in [Colab notes](#colab-notes).
 
 ### 1. Download and merge datasets
 
@@ -60,7 +60,7 @@ This continues from the last saved epoch whether the run was interrupted or had 
 
 ## Colab notes
 
-Use [`notebooks/train_colab.ipynb`](notebooks/train_colab.ipynb). It follows this layout:
+A layout that works well:
 
 ```text
 /content/datasets                                      # downloads and merged dataset (fast, temporary)
@@ -69,7 +69,7 @@ Use [`notebooks/train_colab.ipynb`](notebooks/train_colab.ipynb). It follows thi
 
 Keep datasets on `/content`: training reads thousands of small files, which is slow from Drive. After a disconnect the same dataset versions are downloaded again and give the same merged dataset. Keep run folders on Drive, because that is where the checkpoints that make resuming possible are saved.
 
-Store your Roboflow key in Colab's **Secrets** panel as `ROBOFLOW_API_KEY`; the notebook reads it from there.
+Keep your Roboflow key in Colab's **Secrets** panel as `ROBOFLOW_API_KEY` and load it into the environment before running.
 
 ## Datasets
 
@@ -166,13 +166,13 @@ The champion is copied to `artifacts/model_export/<model>_<run name>.pt`, and al
 
 ### Augmentation
 
-Ultralytics changes training images at random while it trains (differently every epoch); valid/test images are never changed. Adjust it with `--train_args`, e.g. `--train_args "hsv_v=0.5,flipud=0.1,scale=0.5"`. The Colab notebook lists every setting with its value in an `AUGMENT` block. Settings are fixed for a run: when you resume or extend, the original values are kept (a warning says so if you passed different ones).
+Ultralytics changes training images at random while it trains (differently every epoch); valid/test images are never changed. Adjust it with `--train_args`, e.g. `--train_args "hsv_v=0.5,flipud=0.1,scale=0.5"`. Settings are fixed for a run: when you resume or extend, the original values are kept (a warning says so if you passed different ones).
 
 Extra image effects (each a chance from 0 to 1, fixed for a run like the other settings):
 
-- `--motion_blur` (notebook `MOTION_BLUR`): smears the image in one direction, as if the squirrel was moving. Helps with blurry trail-cam shots. Default 0 (off).
-- `--grayscale` (`GRAYSCALE`): turns the image black and white, so the model learns shape (ear tufts, tail, build) and not only colour. Helps with night infrared footage. Default 0.01, Ultralytics' own value; try 0.05-0.1.
-- `--noise` (`NOISE`): adds camera grain, as in dim footage. Default 0 (off); try 0.1-0.2.
+- `--motion_blur`: smears the image in one direction, as if the squirrel was moving. Helps with blurry trail-cam shots. Default 0 (off).
+- `--grayscale`: turns the image black and white, so the model learns shape (ear tufts, tail, build) and not only colour. Helps with night infrared footage. Default 0.01, Ultralytics' own value; try 0.05-0.1.
+- `--noise`: adds camera grain, as in dim footage. Default 0 (off); try 0.1-0.2.
 
 Ultralytics' usual small blur and contrast effects are kept either way.
 

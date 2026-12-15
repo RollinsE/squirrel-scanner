@@ -58,3 +58,6 @@ Thumbs.db
 space_upload/
 dist/
 build/
+
+# Local notebooks
+notebooks/

@@ -19,7 +19,7 @@ The detector is intended to identify target wildlife classes in camera footage, 
 
 ## Classes
 
-Classes come from the dataset and are set in the training notebook. Current models detect `red` and `grey` squirrels. Look-alike species (for example pine marten or rat) can be added as extra classes to reduce false positives.
+Classes come from the dataset and are chosen when the datasets are merged. Current models detect `red` and `grey` squirrels. Look-alike species (for example pine marten or rat) can be added as extra classes to reduce false positives.
 
 ## Training inputs
 

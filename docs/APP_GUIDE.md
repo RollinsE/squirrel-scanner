@@ -15,8 +15,7 @@ Both run your **.onnx** model with ONNX Runtime, so no PyTorch is needed and the
 
 ## 1. Get the model
 
-From your training run on Drive: `experiments/<run name>/artifacts/model_export/<model>.onnx`
-(the notebook's "Model files" cell prints the exact path). Copy it into the `models` folder of the code.
+From your training run: `<run folder>/artifacts/model_export/<model>.onnx`. Copy it into the `models` folder of the code.
 
 Any `.onnx` in `models\` is built into the app, so it works straight away. You can also add or swap models later in the app's **Settings**.
 
