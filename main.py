@@ -24,14 +24,14 @@ from src.logger import setup_logger, log_stage, component_stage
 from src.acquisition import acquire_dataset_from_roboflow
 from src.dataset_merge import merge_yolo_detection_datasets, parse_class_map, parse_csv_list
 from src.preprocess import convert_yolo_detection_to_imagefolder
-from src.train_det import parse_model_batches, parse_model_list, train_detectors
+from src.train_det import evaluate_models, parse_model_batches, parse_model_list, parse_train_args, train_detectors
 from src.scan_det_any import scan_videos_with_champion_detector
 
 
 def parse_args():
     p = argparse.ArgumentParser("Squirrel Scanner Pipeline")
 
-    p.add_argument("--mode", required=True, choices=["acquire", "acquire_multi", "merge_datasets", "train_det", "scan_det"])
+    p.add_argument("--mode", required=True, choices=["acquire", "acquire_multi", "merge_datasets", "train_det", "eval_det", "scan_det"])
     p.add_argument("--log_level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
 
     p.add_argument(
@@ -47,7 +47,10 @@ def parse_args():
     p.add_argument(
         "--resume",
         action="store_true",
-        help="Resume training inside the chosen run directory (either --run_dir, or latest under --run_base_dir).",
+        help=(
+            "Use the latest run under --run_base_dir. (With --run_dir, training always resumes or "
+            "extends whatever that folder already holds, so --resume is not needed.)"
+        ),
     )
 
     p.add_argument("--workspace", default=None)
@@ -75,48 +78,101 @@ def parse_args():
     p.add_argument(
         "--merged_dataset_dir",
         default=None,
-        help="Output folder for merged YOLO dataset. Defaults to run_dir/artifacts/merged_dataset when training.",
+        help=(
+            "Output folder for the merged YOLO dataset. Defaults to a 'merged_dataset' folder next to "
+            "the first input dataset (keep it on fast local disk, not Google Drive)."
+        ),
     )
     p.add_argument(
         "--target_classes",
         default=None,
-        help="Comma-separated canonical classes for merged datasets, e.g. red,grey,marten,rat.",
+        help="Comma-separated classes to keep, in order, e.g. red,grey,marten.",
+    )
+    p.add_argument(
+        "--drop_classes",
+        default=None,
+        help="Comma-separated classes to remove, e.g. rat. Their images are kept as background images.",
     )
     p.add_argument(
         "--class_map",
         default=None,
+        help="Optional class aliases for merging, e.g. 'red squirrels=red,grey squirrels=grey'.",
+    )
+    p.add_argument(
+        "--near_duplicates",
+        default="report",
+        choices=["report", "remove", "off"],
         help=(
-            "Optional class alias mapping for merging, e.g. "
-            "'red squirrels=red,grey squirrels=grey,rats=rat'."
+            "Training images nearly identical to a valid/test image: report them, remove them from "
+            "training (keeps test scores honest), or skip the check."
         ),
     )
+    p.add_argument("--skip_near_duplicate_check", action="store_true", help=argparse.SUPPRESS)
 
-    p.add_argument("--epochs", type=int, default=30)
-    p.add_argument("--eval_every", type=int, default=5)
+    p.add_argument(
+        "--epochs",
+        type=int,
+        default=50,
+        help="Target TOTAL epochs. Re-run with a higher number to extend a run, even after it finished.",
+    )
     p.add_argument("--imgsz", type=int, default=640)
     p.add_argument(
         "--models",
-        default="yolo11n",
-        help=(
-            "Comma-separated Ultralytics model names/weights to train, in order. "
-            "Examples: yolo11n or yolo11n,yolo11s,rtdetr-l."
-        ),
+        default="yolo26n",
+        help="Comma-separated Ultralytics models to train in order, e.g. yolo26n or yolo26n,yolo26s.",
     )
-    p.add_argument("--batch", type=int, default=8, help="Default batch size for models without a specific batch option.")
-    p.add_argument("--batch_yolo11", type=int, default=8)
-    p.add_argument("--batch_yolo26", type=int, default=8)
-    p.add_argument("--batch_rtdetr", type=int, default=8)
-    p.add_argument(
-        "--model_batches",
-        default=None,
-        help="Optional per-model batches, e.g. yolo11n=8,yolo11s=4,rtdetr-l=2.",
-    )
+    p.add_argument("--batch", type=int, default=16, help="Batch size for models without a specific setting.")
+    p.add_argument("--batch_yolo11", type=int, default=None)
+    p.add_argument("--batch_yolo26", type=int, default=None)
+    p.add_argument("--batch_rtdetr", type=int, default=None)
+    p.add_argument("--model_batches", default=None, help="Per-model batches, e.g. yolo26n=16,yolo26s=8.")
     p.add_argument("--num_workers", type=int, default=2)
-    p.add_argument("--lr", type=float, default=1e-4, help="Initial learning rate passed to Ultralytics as lr0.")
-    p.add_argument("--optimizer", default="auto", help="Ultralytics optimizer, e.g. auto, SGD, Adam, AdamW, NAdam, RMSProp.")
-    p.add_argument("--weight_decay", type=float, default=0.0005)
-    p.add_argument("--momentum", type=float, default=0.937)
+    p.add_argument(
+        "--optimizer",
+        default="auto",
+        help="auto (Ultralytics picks optimizer and learning rate), SGD, AdamW, ...",
+    )
+    p.add_argument("--lr", type=float, default=None, help="Initial learning rate. Only used when --optimizer is not auto.")
+    p.add_argument("--momentum", type=float, default=None, help="Only used when --optimizer is not auto.")
+    p.add_argument("--weight_decay", type=float, default=None)
+    p.add_argument("--patience", type=int, default=None, help="Stop early after this many epochs without improvement.")
+    p.add_argument("--cache", default=None, choices=["ram", "disk"], help="Cache images to speed up epochs.")
+    p.add_argument("--motion_blur", type=float, default=0.0,
+                   help="Chance (0-1) of adding directional motion blur to each training image; 0 = off.")
+    p.add_argument("--grayscale", type=float, default=0.01,
+                   help="Chance (0-1) of turning each training image black and white (Ultralytics default 0.01).")
+    p.add_argument("--noise", type=float, default=0.0,
+                   help="Chance (0-1) of adding camera grain to each training image; 0 = off.")
+    p.add_argument("--init_weights", default=None, help="Start a NEW run from these weights (e.g. an earlier best.pt).")
+    p.add_argument(
+        "--train_args",
+        default=None,
+        help="Extra Ultralytics training settings, e.g. 'hsv_v=0.6,hsv_s=0.8,degrees=5'.",
+    )
+    p.add_argument(
+        "--focus_class",
+        default="red",
+        help="Class used to pick the champion model (its mAP50-95). Use 'none' for overall mAP.",
+    )
+    p.add_argument(
+        "--export_formats",
+        default="onnx,openvino",
+        help="Also save the champion in these formats for faster inference ('none' to skip).",
+    )
+    p.add_argument(
+        "--analysis_conf",
+        type=float,
+        default=None,
+        help="Confidence for the mistakes report (default: the best-balanced setting found in evaluation).",
+    )
+    p.add_argument(
+        "--weights",
+        nargs="*",
+        default=None,
+        help="eval_det: one or more .pt models to evaluate on the same dataset, e.g. an old and a new model.",
+    )
     p.add_argument("--device", default="auto", help="auto | cpu | 0 | 0,1,...")
+    p.add_argument("--eval_every", type=int, default=None, help=argparse.SUPPRESS)
 
     p.add_argument("--detector_run_dir", default=None)
     p.add_argument("--video_dir", default=None)
@@ -191,37 +247,47 @@ def _parse_roboflow_dataset_spec(spec: str) -> tuple[str, str, int]:
     return workspace.strip(), project.strip(), int(version)
 
 
-def _resolve_dataset_for_training(args, run_dir: str, LOG) -> str:
+def _default_merged_dir(first_root: str) -> str:
+    return os.path.join(os.path.dirname(os.path.abspath(first_root)), "merged_dataset")
+
+
+def _merge(args, roots, output_dir, run_dir, LOG) -> str:
+    return merge_yolo_detection_datasets(
+        dataset_roots=roots,
+        output_dir=output_dir,
+        target_classes=parse_csv_list(args.target_classes),
+        class_map=parse_class_map(args.class_map),
+        drop_classes=parse_csv_list(args.drop_classes),
+        near_duplicates="off" if args.skip_near_duplicate_check else args.near_duplicates,
+        run_dir=run_dir,
+        LOG=LOG,
+    )
+
+
+def _input_roots(args) -> list:
     roots = []
     if args.raw_dataset:
         roots.append(args.raw_dataset)
     if args.raw_datasets:
         roots.extend(args.raw_datasets)
-
-    # Preserve order while removing accidental duplicates.
-    deduped = []
-    seen = set()
+    deduped, seen = [], set()
     for root in roots:
         key = os.path.abspath(root)
         if key not in seen:
             deduped.append(root)
             seen.add(key)
+    return deduped
 
-    if not deduped:
+
+def _resolve_dataset_for_training(args, run_dir: str, LOG) -> str:
+    roots = _input_roots(args)
+    if not roots:
         raise ValueError("Training requires --raw_dataset or --raw_datasets")
-
-    if len(deduped) == 1:
-        return deduped[0]
-
-    merged_dir = args.merged_dataset_dir or os.path.join(run_dir, "artifacts", "merged_dataset")
-    return merge_yolo_detection_datasets(
-        dataset_roots=deduped,
-        output_dir=merged_dir,
-        target_classes=parse_csv_list(args.target_classes),
-        class_map=parse_class_map(args.class_map),
-        run_dir=run_dir,
-        LOG=LOG,
-    )
+    # A single dataset is used as-is unless classes need dropping or renaming.
+    if len(roots) == 1 and not (args.drop_classes or args.class_map or args.target_classes):
+        return roots[0]
+    default_out = (os.path.abspath(roots[0]).rstrip(os.sep) + "_merged") if len(roots) == 1 else _default_merged_dir(roots[0])
+    return _merge(args, roots, args.merged_dataset_dir or default_out, run_dir, LOG)
 
 
 def main():
@@ -276,16 +342,17 @@ def main():
                 log_stage(LOG, "RESULT", "Pipeline", mode="acquire", raw_dataset=raw_root, classification_dataset=cls_root)
 
             elif args.mode == "acquire_multi":
-                api_key = os.getenv("ROBOFLOW_API_KEY")
-                if not api_key:
-                    raise ValueError("ROBOFLOW_API_KEY env var is not set.")
-                if not args.roboflow_datasets:
-                    raise ValueError("acquire_multi requires --roboflow_datasets")
+                local_roots = _input_roots(args)  # already-downloaded datasets to merge in too
+                if not args.roboflow_datasets and not local_roots:
+                    raise ValueError("acquire_multi requires --roboflow_datasets and/or --raw_datasets")
                 if not args.download_dir:
                     raise ValueError("acquire_multi requires --download_dir")
+                api_key = os.getenv("ROBOFLOW_API_KEY")
+                if args.roboflow_datasets and not api_key:
+                    raise ValueError("ROBOFLOW_API_KEY env var is not set.")
 
                 downloaded_roots = []
-                for spec in args.roboflow_datasets:
+                for spec in args.roboflow_datasets or []:
                     workspace, project, version = _parse_roboflow_dataset_spec(spec)
                     downloaded_roots.append(
                         acquire_dataset_from_roboflow(
@@ -300,85 +367,64 @@ def main():
                         )
                     )
 
-                merged_dir = args.merged_dataset_dir or os.path.join(args.download_dir, "merged_squirrel_dataset")
-                merged_root = merge_yolo_detection_datasets(
-                    dataset_roots=downloaded_roots,
-                    output_dir=merged_dir,
-                    target_classes=parse_csv_list(args.target_classes),
-                    class_map=parse_class_map(args.class_map),
-                    run_dir=run_dir,
-                    LOG=LOG,
-                )
+                merged_dir = args.merged_dataset_dir or os.path.join(args.download_dir, "merged_dataset")
+                merged_root = _merge(args, downloaded_roots + local_roots, merged_dir, run_dir, LOG)
                 log_stage(LOG, "RESULT", "Pipeline", mode="acquire_multi", merged_dataset=merged_root)
 
             elif args.mode == "merge_datasets":
-                roots = []
-                if args.raw_dataset:
-                    roots.append(args.raw_dataset)
-                if args.raw_datasets:
-                    roots.extend(args.raw_datasets)
+                roots = _input_roots(args)
                 if not roots:
                     raise ValueError("merge_datasets requires --raw_dataset and/or --raw_datasets")
-                if not args.merged_dataset_dir:
-                    raise ValueError("merge_datasets requires --merged_dataset_dir")
-
-                merged_root = merge_yolo_detection_datasets(
-                    dataset_roots=roots,
-                    output_dir=args.merged_dataset_dir,
-                    target_classes=parse_csv_list(args.target_classes),
-                    class_map=parse_class_map(args.class_map),
-                    run_dir=run_dir,
-                    LOG=LOG,
-                )
+                merged_root = _merge(args, roots, args.merged_dataset_dir or _default_merged_dir(roots[0]), run_dir, LOG)
                 log_stage(LOG, "RESULT", "Pipeline", mode="merge_datasets", merged_dataset=merged_root)
 
             elif args.mode == "train_det":
                 raw_dataset = _resolve_dataset_for_training(args, run_dir, LOG)
-
                 ultra_device = resolve_device(args.device, LOG)
-                log_stage(
-                    LOG,
-                    "INFO",
-                    "Pipeline",
-                    mode="train_det",
-                    raw_dataset=raw_dataset,
-                    epochs=args.epochs,
-                    imgsz=args.imgsz,
-                    models=args.models,
-                    batch=args.batch,
-                    batch_yolo11=args.batch_yolo11,
-                    batch_yolo26=args.batch_yolo26,
-                    batch_rtdetr=args.batch_rtdetr,
-                    model_batches=args.model_batches,
-                    eval_every=args.eval_every,
-                    lr=args.lr,
-                    optimizer=args.optimizer,
-                    weight_decay=args.weight_decay,
-                    momentum=args.momentum,
-                )
-
+                focus = None if (args.focus_class or "").lower() in ("", "none") else args.focus_class
                 train_detectors(
                     raw_dataset=raw_dataset,
                     run_dir=run_dir,
                     epochs=args.epochs,
                     imgsz=args.imgsz,
-                    batch_yolo11=args.batch_yolo11,
-                    batch_yolo26=args.batch_yolo26,
-                    batch_rtdetr=args.batch_rtdetr,
-                    lr=args.lr,
-                    num_workers=args.num_workers,
                     ultra_device=ultra_device,
-                    eval_every=args.eval_every,
-                    resume=args.resume,
                     LOG=LOG,
                     models=parse_model_list(args.models),
                     model_batches=parse_model_batches(args.model_batches),
                     default_batch=args.batch,
+                    batch_yolo11=args.batch_yolo11,
+                    batch_yolo26=args.batch_yolo26,
+                    batch_rtdetr=args.batch_rtdetr,
+                    num_workers=args.num_workers,
                     optimizer=args.optimizer,
+                    lr=args.lr,
                     weight_decay=args.weight_decay,
                     momentum=args.momentum,
+                    patience=args.patience,
+                    cache=args.cache,
+                    init_weights=args.init_weights,
+                    extra_train_args=parse_train_args(args.train_args),
+                    motion_blur=args.motion_blur,
+                    grayscale=args.grayscale,
+                    noise=args.noise,
+                    focus_class=focus,
+                    export_formats=[] if (args.export_formats or "").lower() in ("", "none")
+                    else parse_csv_list(args.export_formats),
+                    analysis_conf=args.analysis_conf,
                 )
                 log_stage(LOG, "RESULT", "Pipeline", mode=args.mode, status="success")
+
+            elif args.mode == "eval_det":
+                if not args.weights:
+                    raise ValueError("eval_det requires --weights (one or more .pt files)")
+                raw_dataset = _resolve_dataset_for_training(args, run_dir, LOG)
+                ultra_device = resolve_device(args.device, LOG)
+                evaluate_models(
+                    weights=args.weights, raw_dataset=raw_dataset, run_dir=run_dir,
+                    imgsz=args.imgsz, batch=args.batch, device=ultra_device, LOG=LOG,
+                    focus_class=None if (args.focus_class or "").lower() in ("", "none") else args.focus_class,
+                    analysis_conf=args.analysis_conf,
+                )
 
             elif args.mode == "scan_det":
                 if not args.detector_run_dir:

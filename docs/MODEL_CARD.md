@@ -19,16 +19,7 @@ The detector is intended to identify target wildlife classes in camera footage, 
 
 ## Classes
 
-Expected classes depend on the dataset passed to training. The recommended merged squirrel pipeline uses these canonical classes:
-
-```text
-red
-grey
-marten
-rat
-```
-
-The `rat` class is included as a confuser class to help the detector distinguish rats from red squirrels.
+Classes come from the dataset and are set in the training notebook. Current models detect `red` and `grey` squirrels. Look-alike species (for example pine marten or rat) can be added as extra classes to reduce false positives.
 
 ## Training inputs
 

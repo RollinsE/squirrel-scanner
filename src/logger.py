@@ -4,6 +4,37 @@ import time
 from contextlib import contextmanager
 
 
+class ReconnectingFileHandler(logging.Handler):
+    """Appends each line by opening the file, writing and closing it again.
+
+    A normal FileHandler keeps the file open for the whole run. When Google Drive
+    reconnects in Colab, that open handle dies ("Transport endpoint is not
+    connected") and every later line fails with a traceback. Opening per line
+    survives reconnects; if Drive is unavailable for a moment, the line still
+    reaches the notebook output and the file catches up with the next line.
+    """
+
+    def __init__(self, path: str):
+        super().__init__()
+        self.path = path
+        self._missed = 0
+
+    def emit(self, record):
+        try:
+            line = self.format(record)
+        except Exception:
+            self.handleError(record)
+            return
+        try:
+            with open(self.path, "a", encoding="utf-8") as f:
+                if self._missed:
+                    f.write(f"[log file was unavailable for {self._missed} line(s); see the notebook output]\n")
+                    self._missed = 0
+                f.write(line + "\n")
+        except OSError:
+            self._missed += 1
+
+
 def setup_logger(run_id: str, run_dir: str, log_level: str = "INFO"):
     """
     Console + file logger with consistent formatting.
@@ -33,7 +64,7 @@ def setup_logger(run_id: str, run_dir: str, log_level: str = "INFO"):
     sh.setFormatter(fmt)
     logger.addHandler(sh)
 
-    fh = logging.FileHandler(log_path, mode="a", encoding="utf-8")
+    fh = ReconnectingFileHandler(log_path)
     fh.setFormatter(fmt)
     logger.addHandler(fh)
 

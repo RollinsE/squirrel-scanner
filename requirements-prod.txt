@@ -2,15 +2,14 @@
 # Install a CUDA-specific torch wheel first if your environment requires one.
 torch
 torchvision
-torchaudio
 ultralytics>=8.3.0
 roboflow>=1.1.0
 
 # Computer vision, data handling, and augmentation
-opencv-python==4.9.0.80
-numpy==1.26.4
+opencv-python>=4.10
+numpy>=1.26
 pandas>=2.2.0
-PyYAML==6.0.1
+PyYAML>=6.0.2
 tqdm>=4.66.2
 pillow>=10.4.0
 albumentations>=1.4.7

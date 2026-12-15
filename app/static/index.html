@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Squirrel Scanner</title>
+<link rel="icon" href="/static/logo.png" type="image/png">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="app">
+  <nav class="side" aria-label="Main">
+    <div class="brand">
+      <img src="/static/logo.png" width="44" height="44" alt="" aria-hidden="true">
+      <div><b>Squirrel Scanner</b><span>Brownsea Island</span></div>
+    </div>
+    <div class="navlinks">
+      <a href="#/new" data-view="new">New scan</a>
+      <a href="#/scanning" data-view="scanning" id="nav-scanning" class="hidden">Scanning…</a>
+      <a href="#/results" data-view="results">Results</a>
+      <a href="#/review" data-view="review">Review queue<span class="badge hidden" id="review-badge"></span></a>
+      <a href="#/settings" data-view="settings">Settings</a>
+    </div>
+    <div class="side-foot" id="model-foot">Loading…</div>
+  </nav>
+  <main id="view" aria-live="polite"></main>
+</div>
+<div class="toast hidden" id="toast" role="status"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

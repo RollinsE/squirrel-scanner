@@ -124,13 +124,19 @@ def acquire_dataset_from_roboflow(
         format=rf_format,
         download_dir=download_dir,
     ):
+        ts = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        # A fixed folder per dataset version, so a version that is already
+        # downloaded (e.g. earlier in the same Colab session) is reused.
+        target_parent = os.path.join(download_dir, f"{_safe_name(workspace)}_{_safe_name(project)}_v{version}")
+        existing = _find_dataset_root(target_parent) if os.path.isdir(target_parent) else None
+        if existing and os.path.isfile(os.path.join(existing, "data.yaml")):
+            log_stage(LOG, "INFO", "Acquisition", message="Already downloaded; reusing", dataset_root=existing)
+            return existing
+        os.makedirs(target_parent, exist_ok=True)
+
         rf = Roboflow(api_key=api_key)
         proj = rf.workspace(workspace).project(project)
         ver = proj.version(version)
-
-        ts = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-        target_parent = os.path.join(download_dir, f"{_safe_name(project)}_v{version}_{ts}")
-        os.makedirs(target_parent, exist_ok=True)
 
         meta = {
             "workspace": workspace,

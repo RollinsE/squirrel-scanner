@@ -1,0 +1,10 @@
+# Squirrel Scanner app (desktop .exe and hosted web version).
+# No PyTorch: models run with ONNX Runtime.
+onnxruntime>=1.18
+opencv-python-headless>=4.10
+numpy>=1.26
+pillow>=10.0
+flask>=3.0
+waitress>=3.0
+# Desktop window (Windows uses Microsoft Edge WebView2, built into Windows 10/11)
+pywebview>=5.0; platform_system == "Windows"

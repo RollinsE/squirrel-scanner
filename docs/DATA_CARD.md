@@ -30,14 +30,7 @@ When running in Colab, `/content` is temporary. Use Google Drive for outputs tha
 
 ## Dataset merging
 
-When multiple datasets are used, source labels should be mapped into one canonical class list. The recommended squirrel pipeline uses:
-
-```text
-red
-grey
-marten
-rat
-```
+When multiple datasets are used, source labels are mapped into one class list (currently `red` and `grey`), set in the training notebook.
 
 The merge step writes a new `data.yaml` and `merge_manifest.json` into the merged dataset folder.
 
