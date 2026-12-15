@@ -30,7 +30,7 @@ When running in Colab, `/content` is temporary. Use Google Drive for outputs tha
 
 ## Dataset merging
 
-When multiple datasets are used, source labels are mapped into one class list (currently `red` and `grey`), set in the training notebook.
+When multiple datasets are used, source labels are mapped into one class list (currently `red` and `grey`) with `--target_classes`.
 
 The merge step writes a new `data.yaml` and `merge_manifest.json` into the merged dataset folder.
 
