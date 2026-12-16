@@ -8,6 +8,7 @@ visitor's browser and their files are never uploaded. The folder it makes is a p
 website: upload it to a Hugging Face Space (SDK: Static, free) or any static host.
 """
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -16,12 +17,52 @@ root = Path(__file__).resolve().parent.parent
 static, web, out = root / "app" / "static", root / "web", root / "web_upload"
 ORT = '<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.webgpu.min.js"></script>'
 
-models = [m for m in sorted((root / "models").glob("*.onnx"))
-          if "megadetector" not in m.name.lower() and "mdv" not in m.name.lower()]
+
+
+def class_names(path: Path) -> list:
+    """Class names from an Ultralytics ONNX file's metadata (read by hand, no extra packages)."""
+    b, p, meta = path.read_bytes(), 0, {}
+
+    def varint():
+        nonlocal p
+        x = s = 0
+        while True:
+            c = b[p]; p += 1; x |= (c & 0x7F) << s; s += 7
+            if not c & 0x80:
+                return x
+    try:
+        while p < len(b):
+            key = varint(); field, wire = key >> 3, key & 7
+            if wire == 0: varint(); continue
+            if wire == 1: p += 8; continue
+            if wire == 5: p += 4; continue
+            if wire != 2: break
+            n = varint(); end = p + n
+            if field == 14:                                   # metadata_props
+                k = v = ""
+                while p < end:
+                    kk = varint(); ln = varint()
+                    if kk >> 3 == 1: k = b[p:p + ln].decode("utf-8", "ignore")
+                    elif kk >> 3 == 2: v = b[p:p + ln].decode("utf-8", "ignore")
+                    p += ln
+                meta[k] = v
+            p = end
+    except IndexError:
+        pass
+    return re.findall(r"\d+\s*:\s*['\"]([^'\"]+)['\"]", meta.get("names", ""))
+
+
+# The squirrel model: one whose classes include "red" (MegaDetector, however its file is named,
+# only knows animal / person / vehicle and is left out).
+candidates = sorted((root / "models").glob("*.onnx"))
+models = [m for m in candidates if "red" in class_names(m)]
 if not models:
-    sys.exit("No .onnx model in the models folder. Copy your exported model there first.")
+    models = [m for m in candidates if not set(class_names(m)) <= {"animal", "person", "vehicle"}
+              and "megadetector" not in m.name.lower() and "mdv" not in m.name.lower()]
+if not models:
+    sys.exit("No squirrel model in the models folder. Copy your exported .onnx model there first.")
 if len(models) > 1:
-    print("More than one model in models/: " + ", ".join(m.name for m in models))
+    print("More than one squirrel model in models/: " + ", ".join(m.name for m in models))
     print("Using " + models[0].name + ". Keep only the one you want, then run this again.")
 
 if out.exists():
