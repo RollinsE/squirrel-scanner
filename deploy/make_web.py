@@ -19,8 +19,8 @@ ORT = '<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort
 
 
 
-def class_names(path: Path) -> list:
-    """Class names from an Ultralytics ONNX file's metadata (read by hand, no extra packages)."""
+def model_meta(path: Path) -> dict:
+    """Metadata from an Ultralytics ONNX file (read by hand, no extra packages)."""
     b, p, meta = path.read_bytes(), 0, {}
 
     def varint():
@@ -49,7 +49,11 @@ def class_names(path: Path) -> list:
             p = end
     except IndexError:
         pass
-    return re.findall(r"\d+\s*:\s*['\"]([^'\"]+)['\"]", meta.get("names", ""))
+    return meta
+
+
+def class_names(path: Path) -> list:
+    return re.findall(r"\d+\s*:\s*['\"]([^'\"]+)['\"]", model_meta(path).get("names", ""))
 
 
 # The squirrel model: one whose classes include "red" (MegaDetector, however its file is named,
@@ -62,8 +66,10 @@ if not models:
 if not models:
     sys.exit("No squirrel model in the models folder. Copy your exported .onnx model there first.")
 if len(models) > 1:
-    print("More than one squirrel model in models/: " + ", ".join(m.name for m in models))
-    print("Using " + models[0].name + ". Keep only the one you want, then run this again.")
+    # the newest model, by the date it was made (or the file's date if it doesn't say)
+    models.sort(key=lambda m: (model_meta(m).get("date", ""), m.stat().st_mtime), reverse=True)
+    print("Squirrel models in models/: " + ", ".join(m.name for m in models))
+    print(f"Using the newest, {models[0].name}. To use another, keep only that one in models/.")
 
 if out.exists():
     shutil.rmtree(out)
