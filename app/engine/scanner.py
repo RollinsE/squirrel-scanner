@@ -597,6 +597,9 @@ class Scanner:
         elif st == "empty":
             self.feed("empty", f"Nothing found in {name}",
                       "Probably wind, light or moving branches" if item["kind"] == "video" else "")
+        elif st == "check" and all(x["confident"] or x.get("note") == "too close to the lens" for x in item["sightings"]):
+            self.feed("check", f"Something against the lens in {name}",
+                      "Probably a hand or clothing while the camera was set up: added to your review queue")
         elif st == "check":
             best = max((x["best_conf"] for x in item["sightings"]), default=0)
             self.feed("check", f"Possible {friendly_name(self.target).lower()} in {name}",

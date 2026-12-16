@@ -402,6 +402,8 @@ function itemSub0(f, res) {
   const kept = f.sightings.filter((x) => x.review !== "no" && x.name.toLowerCase() !== "person");
   const best = Math.max(0, ...kept.map((x) => x.best_conf));
   const note = kept.map((x) => x.note).find(Boolean);
+  if (st === "check" && kept.length && kept.every((x) => x.note === "too close to the lens"))
+    return "Something right against the lens, probably not a squirrel · needs a look";
   if (st === "check") return `Possible ${friendly(target).toLowerCase()} · ${Math.round(best * 100)}%${note ? " · " + note : ""}`;
   const n = f.counts[st] || 1;
   const extras = [f.night ? "night" : "", f.stopped_early ? "stopped at first" : ""].filter(Boolean).join(" · ");

@@ -102,6 +102,8 @@ async function runScan(s, files) {
     job.counts[st] = (job.counts[st] || 0) + 1;
     const bestT = item.sightings.filter((x) => x.name === st).sort((a, b) => b.best_conf - a.best_conf)[0];
     if (st === res.target) feed("found", `${friendly(st)} found in ${f.name}`, `${item.kind === "video" ? `seen at ${Math.floor(bestT.start / 60)}:${String(Math.round(bestT.start % 60)).padStart(2, "0")} · ` : ""}${Math.round(bestT.best_conf * 100)}% sure${item.night ? " · night" : ""}`);
+    else if (st === "check" && item.sightings.every((y) => y.confident || y.note === "too close to the lens"))
+      feed("check", `Something against the lens in ${f.name}`, "Probably a hand or clothing while the camera was set up: added to your review queue");
     else if (st === "check") { const x = item.sightings.find((y) => !y.confident); feed("check", `Possible ${friendly(res.target).toLowerCase()} in ${f.name}`, `Only ${Math.round(x.best_conf * 100)}% sure${x.note ? ` (${x.note})` : ""}: added to your review queue`); }
     else if (st === "error") feed("warn", `Couldn't open ${f.name}`, item.error);
     else if (st !== "empty") feed("other", `${friendly(st)} in ${f.name}`);
