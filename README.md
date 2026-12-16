@@ -12,7 +12,7 @@ You point it at a folder of videos or photos and it picks out the ones with squi
 
 ## The app
 
-It runs on an ordinary Windows laptop (no graphics card needed) or in a web browser. As well as finding squirrels, it can:
+It runs on an ordinary Windows laptop (no graphics card needed), or as a web page where the model runs in your browser and your files never leave your computer. As well as finding squirrels, it can:
 
 - produce a printable report with every sighting, by camera, date and time of day
 - export sightings as CSV or GeoJSON for ArcGIS

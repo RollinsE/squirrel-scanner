@@ -54,32 +54,27 @@ In `requirements-app.txt`, replace `onnxruntime` with `onnxruntime-directml` and
 
 ---
 
-## 3. Put it online (Hugging Face Space, free)
+## 3. Put it online (free)
 
-**Try the online version on your own laptop first** (no account needed). In the code folder, with the build environment from step 2:
-```
-.venv-app\Scripts\activate
-python -m app.server --web
-```
-Then open http://127.0.0.1:8765 in a browser. This is exactly what the Space will run: upload clips, scan, review, download. Press Ctrl+C in the window to stop it. (Without `--web` you get the desktop version in the browser instead.)
+The online version is a web page that runs the model in each visitor's own browser. Nothing is uploaded: footage stays on their computer. It's free to host because it's just a static website.
 
-**Then put it online for others:**
-
-1. Make a free account at huggingface.co.
-2. With your `.onnx` in `models\`, run in the code folder:
+1. With your `.onnx` in `models\`, run in the code folder:
    ```
-   py -3.12 deploy\make_space.py
+   py -3.12 deploy\make_web.py
    ```
-   This creates a `space_upload` folder.
-3. On Hugging Face: **New → Space**, give it a name (e.g. `squirrel-scanner`), choose **Docker → Blank**, hardware **CPU basic (free)**, then **Create Space**.
-4. In the Space, open **Files → Add file → Upload files**, drag in **everything inside `space_upload`** (the `app` and `models` folders, `Dockerfile`, `README.md`, `requirements-app.txt`), and commit.
-5. It builds for a few minutes, then the app is live at `https://huggingface.co/spaces/<you>/squirrel-scanner`. Share that link.
+   This creates a `web_upload` folder.
+2. On huggingface.co: **New → Space**, give it a name, choose **Static**, and create it.
+3. In the Space, **Files → Add file → Upload files**, drag in **everything inside `web_upload`**, and commit. It's live straight away at `https://huggingface.co/spaces/<you>/<name>`.
 
 Notes:
-- **Who can see what:** each visitor only sees their own uploads and results. Everything is deleted after a day.
-- **Limits:** uploads are limited to 500 MB at a time. The free server is slower than a laptop, so it's best for a demo with a few clips, not a whole season.
-- **Waking up:** free Spaces go to sleep when unused, and the first visit after that takes a minute to wake up.
-- **Updating the model:** run `make_space.py` again and upload the new `models` folder.
+- **Public or private:** in a public Space anyone can use the page, and download the model file. A private Space keeps both to people you invite.
+- **What it does:** choose clips or photos, scan (quick check or every sighting), see each detection with boxes on playback, answer yes / no, and download a CSV. Sorting, saved clips, the report and MegaDetector are in the desktop app only.
+- **Speed:** it uses the visitor's graphics card where the browser allows it (Chrome or Edge), otherwise the processor, which is slower.
+- **Formats:** browsers play MP4 (H.264) videos, JPEG and PNG. AVI files need the desktop app.
+- **Updating the model:** run `make_web.py` again and upload the new `model.onnx`.
+- **Elsewhere:** `web_upload` is an ordinary static site, so it also works on GitHub Pages or any web host.
+
+The `deploy/huggingface` Docker version runs the full app on a server instead. Hugging Face only allows Docker Spaces on a paid plan.
 
 ---
 
