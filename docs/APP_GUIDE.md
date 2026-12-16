@@ -56,7 +56,7 @@ In `requirements-app.txt`, replace `onnxruntime` with `onnxruntime-directml` and
 
 ## 3. Put it online (free)
 
-The online version is a web page that runs the model in each visitor's own browser. Nothing is uploaded: footage stays on their computer. It's free to host because it's just a static website.
+The online version has the same screens as the desktop app, but runs the model in each visitor's own browser. Nothing is uploaded: footage stays on their computer. It's free to host because it's just a static website.
 
 1. With your `.onnx` in `models\`, run in the code folder:
    ```
@@ -68,7 +68,7 @@ The online version is a web page that runs the model in each visitor's own brows
 
 Notes:
 - **Public or private:** in a public Space anyone can use the page, and download the model file. A private Space keeps both to people you invite.
-- **What it does:** choose clips or photos, scan (quick check or every sighting), see each detection with boxes on playback, answer yes / no, and download a CSV. Sorting, saved clips, the report and MegaDetector are in the desktop app only.
+- **What it does:** add clips or photos, scan (all three scan types), play back detections with boxes, use the review queue, and download a CSV. Sorting, saved clips, the report, camera locations and MegaDetector are in the desktop app only. Results last until the page is closed.
 - **Speed:** it uses the visitor's graphics card where the browser allows it (Chrome or Edge), otherwise the processor, which is slower.
 - **Formats:** browsers play MP4 (H.264) videos, JPEG and PNG. AVI files need the desktop app.
 - **Updating the model:** run `make_web.py` again and upload the new `model.onnx`.

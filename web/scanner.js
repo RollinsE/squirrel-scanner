@@ -6,7 +6,7 @@ export const LEVELS = {            // [confident, check]
   balanced: [0.45, 0.30],
   loose: [0.30, 0.20],
 };
-const SAMPLE_FPS = { quick: 2, all: 4 };
+const SAMPLE_FPS = { quick: 2, all: 4, track: 8 };
 const DENSE_START_S = 1.5;         // the first 1.5 s of every video is checked more closely...
 const DENSE_START_FPS = 10;        // ...because many visits are over in under a second
 const ONE_FRAME_MIN = 0.70;        // a sighting seen in one frame only needs this to count
@@ -15,6 +15,7 @@ const CLOSE_AREA = 0.08;           // a box this big (share of the picture)...
 const CLOSE_SHARPNESS = 0.5;       // ...and this much blurrier than the rest is something against the lens
 
 const FRIENDLY = { red: "Red squirrel", grey: "Grey squirrel", gray: "Grey squirrel", marten: "Pine marten", person: "Person" };
+const COLOURS = { target: "#F07A40", check: "#F2C14E", other: "#5B9BD5" };
 export const friendly = (n) => FRIENDLY[String(n).toLowerCase()] || (String(n).charAt(0).toUpperCase() + String(n).slice(1).replace(/_/g, " "));
 
 // ---------------------------------------------------------------- model
@@ -306,47 +307,108 @@ const waitFor = (el, ev, ms = 8000) => new Promise((ok, fail) => {
   el.addEventListener(ev, h);
 });
 
+const isoLocal = (d) => d ? d.toISOString().slice(0, 19) : null;   // camera time, kept as written
+
+/** Infrared night footage is (almost) black and white. */
+function isNight(source, w, h, canvas) {
+  canvas.width = 64; canvas.height = 36;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(source, 0, 0, 64, 36);
+  const px = ctx.getImageData(0, 0, 64, 36).data;
+  let sat = 0;
+  for (let i = 0; i < px.length; i += 4) {
+    const mx = Math.max(px[i], px[i + 1], px[i + 2]), mn = Math.min(px[i], px[i + 1], px[i + 2]);
+    sat += mx ? 255 * (mx - mn) / mx : 0;
+  }
+  return sat / (64 * 36) < 18;
+}
+
+/** A picture of the moment a sighting was surest, with its boxes, for the review queue. */
+function snapshot(frameCanvas, scale, boxes, target, confident) {
+  const c = frameCanvas, ctx = c.getContext("2d");
+  const lw = Math.max(2, Math.round(c.height / 300));
+  ctx.font = `600 ${Math.max(14, Math.round(c.height / 22))}px sans-serif`;
+  ctx.textBaseline = "bottom";
+  for (const b of boxes) {
+    const col = b.name !== target ? COLOURS.other : b.conf >= confident ? COLOURS.target : COLOURS.check;
+    const [x1, y1, x2, y2] = b.box.map((v) => v * scale);
+    ctx.lineWidth = lw; ctx.strokeStyle = col; ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    const label = `${friendly(b.name)} #${b.id} ${Math.round(b.conf * 100)}%`;
+    const th = Math.max(18, Math.round(c.height / 17)), tw = ctx.measureText(label).width + 10;
+    const ty = y1 - th > 0 ? y1 : y1 + th;
+    ctx.fillStyle = col; ctx.fillRect(x1, ty - th, tw, th);
+    ctx.fillStyle = "#141414"; ctx.fillText(label, x1 + 4, ty - 2);
+  }
+  return new Promise((ok) => c.toBlob((blob) => ok(blob ? URL.createObjectURL(blob) : null), "image/jpeg", 0.85));
+}
+
+function frameCopy(source, w, h) {
+  const scale = Math.min(1, 960 / w), c = document.createElement("canvas");
+  c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+  c.getContext("2d").drawImage(source, 0, 0, c.width, c.height);
+  return { canvas: c, scale };
+}
+
 /**
- * Scan one video file. Frames are taken by seeking a hidden <video>. Returns the file's result.
- * onProgress(fraction) is called as it goes; shouldStop() cancels.
+ * Scan one video file. Frames are taken by seeking a hidden <video>. Returns the file's result in
+ * the same shape as the desktop app's. onProgress(fraction) is called as it goes; shouldStop() cancels.
  */
-export async function scanVideo(file, det, { mode, level, target }, onProgress, shouldStop) {
+export async function scanVideo(file, det, { mode, level, target, camera }, onProgress, shouldStop) {
   const [confident, check] = LEVELS[level];
   const video = document.createElement("video");
   video.muted = true; video.preload = "auto"; video.playsInline = true;
   const url = URL.createObjectURL(file);
-  const item = { name: file.name, kind: "video", url, sightings: [], tracks: [], status: "empty" };
+  const rec = await recordingTime(file);
+  const item = { name: file.name, file: file.name, kind: "video", camera, url, sightings: [], tracks: [], counts: {},
+    datetime: isoLocal(rec), time_source: rec ? "camera" : "unknown", status: "empty" };
   try {
     video.src = url;
     try { await waitFor(video, "loadedmetadata"); } catch { throw new Error("this browser can't play this video format"); }
     if (!video.videoWidth) throw new Error("this browser can't play this video format");
     const dur = video.duration, w = video.videoWidth, h = video.videoHeight;
-    item.duration = dur; item.width = w; item.height = h;
+    Object.assign(item, { duration: dur, width: w, height: h });
     const fps = SAMPLE_FPS[mode];
+    item.sample_fps = fps;
     const times = [];
     for (let t = 0; t < Math.min(DENSE_START_S, dur); t += 1 / DENSE_START_FPS) times.push(t);
     for (let t = DENSE_START_S; t < dur; t += 1 / fps) times.push(t);
     const tracker = new Tracker(Math.max(1.5, 3 / fps));
     const canvas = document.createElement("canvas");
+    const best = {};                       // track id -> {conf, frame, boxes}
+    let nightVotes = 0, sampled = 0;
     for (const [k, t] of times.entries()) {
       if (shouldStop()) return null;
       video.currentTime = Math.min(t, Math.max(0, dur - 0.05));
       try { await waitFor(video, "seeked"); } catch { continue; }
+      if (sampled++ < 3) nightVotes += isNight(video, w, h, canvas);
       const dets = await det.detect(video, w, h, check, canvas);
       markCloseUps(video, w, h, dets, canvas);
       const seen = tracker.update(t, dets);
-      onProgress((k + 1) / times.length);
-      if (mode === "quick" && seen.some((tr) => summarise(tr).name === target && verdict(tr, level)[0])) break;
+      const live = {};
+      for (const tr of seen) {
+        const p = tr.points[tr.points.length - 1];
+        if (p.conf >= check && !p.blur) live[p.name] = (live[p.name] || 0) + 1;
+      }
+      for (const [n, c] of Object.entries(live)) item.counts[n] = Math.max(item.counts[n] || 0, c);
+      const boxes = seen.map((tr) => ({ ...tr.points[tr.points.length - 1], id: tr.id }));
+      for (const tr of seen) {
+        const p = tr.points[tr.points.length - 1];
+        if (!best[tr.id] || p.conf > best[tr.id].conf) best[tr.id] = { conf: p.conf, frame: frameCopy(video, w, h), boxes };
+      }
+      onProgress((k + 1) / times.length, item.counts);
+      if (mode === "quick" && seen.some((tr) => summarise(tr).name === target && verdict(tr, level)[0])) { item.stopped_early = true; break; }
     }
+    item.night = nightVotes >= 2;
     for (const tr of tracker.close()) {
       const s = summarise(tr), [ok, why] = verdict(tr, level);
       item.tracks.push({ id: tr.id, name: s.name, points: tr.points });
+      const b = best[tr.id];
       item.sightings.push({ id: `${file.name}#${tr.id}`, track: tr.id, name: s.name, start: tr.points[0].t,
-        end: tr.points[tr.points.length - 1].t, best: s.best, confident: ok, note: why, review: null });
+        end: tr.points[tr.points.length - 1].t, best_conf: s.best, mean_conf: s.mean, confident: ok,
+        ...(why ? { note: why } : {}), review: null,
+        snapshot: b ? await snapshot(b.frame.canvas, b.frame.scale, b.boxes, target, confident) : null });
     }
     item.status = fileStatus(item, target);
-    item.recorded = await recordingTime(file);
-    item.fps = fps;
   } catch (e) {
     item.status = "error"; item.error = e.message;
   } finally {
@@ -355,24 +417,30 @@ export async function scanVideo(file, det, { mode, level, target }, onProgress, 
   return item;
 }
 
-export async function scanPhoto(file, det, { level, target }) {
-  const [, check] = LEVELS[level];
+export async function scanPhoto(file, det, { level, target, camera }) {
+  const [confident, check] = LEVELS[level];
   const url = URL.createObjectURL(file);
-  const item = { name: file.name, kind: "photo", url, sightings: [], tracks: [], status: "empty" };
+  // a photo file's own date is usually when it was copied, not taken
+  const item = { name: file.name, file: file.name, kind: "photo", camera, url, sightings: [], tracks: [], counts: {},
+    datetime: null, time_source: "unknown", status: "empty" };
   try {
     const img = await createImageBitmap(file, { imageOrientation: "from-image" });
-    item.width = img.width; item.height = img.height;
+    Object.assign(item, { width: img.width, height: img.height });
     const canvas = document.createElement("canvas");
     const dets = await det.detect(img, img.width, img.height, check, canvas);
     markCloseUps(img, img.width, img.height, dets, canvas);
-    dets.forEach((d, i) => {
-      // A photo is a single frame by nature, so only the level's own bar applies.
-      item.tracks.push({ id: i + 1, name: d.name, points: [point(0, d)] });
-      item.sightings.push({ id: `${file.name}#${i + 1}`, track: i + 1, name: d.name, start: 0, end: 0, best: d.conf,
-        confident: d.conf >= LEVELS[level][0] && !d.blur, note: d.blur ? "too close to the lens" : "", review: null });
-    });
+    item.night = isNight(img, img.width, img.height, canvas);
+    const boxes = dets.map((d, i) => ({ ...d, id: i + 1 }));
+    for (const b of boxes) {
+      item.counts[b.name] = (item.counts[b.name] || 0) + 1;
+      item.tracks.push({ id: b.id, name: b.name, points: [point(0, b)] });
+      const f = frameCopy(img, img.width, img.height);
+      item.sightings.push({ id: `${file.name}#${b.id}`, track: b.id, name: b.name, start: 0, end: 0, box: b.box,
+        best_conf: b.conf, mean_conf: b.conf, confident: b.conf >= confident && !b.blur,
+        ...(b.blur ? { note: "too close to the lens" } : {}), review: null,
+        snapshot: await snapshot(f.canvas, f.scale, boxes, target, confident) });
+    }
     item.status = fileStatus(item, target);
-    item.recorded = null;        // a photo file's own date is usually when it was copied, not taken
   } catch (e) {
     item.status = "error"; item.error = "couldn't open this picture";
   }
