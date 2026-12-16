@@ -708,7 +708,7 @@ VIEWS.help = async function () {
     <li><b>Sort videos:</b> copies files into "${friendly(STATE.model ? STATE.model.target : "red")}", "Needs a look" and "Empty" folders. Your originals are never moved.</li></ul>`)}
   ${sec("If something goes wrong", `<ul>
     ${b ? `<li><b>"This browser can't play this video format":</b> browsers can't open AVI files. Use the desktop app for those.</li>
-    <li><b>Slow scans:</b> Chrome or Edge are fastest. Quick check is quickest for large batches.</li>`
+    <li><b>Slow scans:</b> Chrome or Edge are fastest. Quick check is quickest for large batches. Browsers slow a scan down while its tab is hidden, so keep it open on screen.</li>`
     : `<li><b>Slow scans:</b> Quick check is much faster than the other two. Bigger models are slower.</li>
     <li><b>A file "couldn't be fully checked":</b> the video is probably damaged near the end. Anything found before that point is kept.</li>
     <li><b>Show technical log</b> on the scanning page has details that help if you report a problem.</li>`}

@@ -76,7 +76,8 @@ export class Detector {
           return { data: res[s.outputNames[0]].data, dims: res[s.outputNames[0]].dims };
         });
         det.info.check = await det.selfCheck(checks);
-        found = det;
+        if (found && found.release) await found.release();
+        found = det; det.release = () => s.release();
         if (det.info.check !== "failed") break;
         console.warn(`Squirrel Scanner: ${ep} gave the wrong answers on the check pictures.`);
       } catch (e) { if (ep === "wasm" && !found) throw e; }
@@ -322,10 +323,21 @@ export async function recordingTime(file) {
   try { return await walk(0, file.size, ["moov", "mvhd"]); } catch { return null; }
 }
 
-const waitFor = (el, ev, ms = 8000) => new Promise((ok, fail) => {
-  const t = setTimeout(() => { el.removeEventListener(ev, h); fail(new Error("timed out")); }, ms);
-  const h = () => { clearTimeout(t); el.removeEventListener(ev, h); ok(); };
-  el.addEventListener(ev, h);
+/** Wait for a media event. Browsers hold back videos in a tab that isn't showing, so only time
+ * with the tab visible counts towards the limit; a real decoding error fails straight away. */
+const waitFor = (el, ev, ms = 15000) => new Promise((ok, fail) => {
+  let waited = 0;
+  const done = (f) => { clearInterval(tick); el.removeEventListener(ev, h); el.removeEventListener("error", bad); f(); };
+  const h = () => done(ok);
+  const bad = () => done(() => {
+    const m = el.error, why = { 2: "a network error", 3: "the video couldn't be decoded", 4: "this browser can't play this video format" };
+    fail(new Error((m && why[m.code]) || "the browser couldn't open it") );
+  });
+  const tick = setInterval(() => {
+    if (!document.hidden) waited += 250;
+    if (waited >= ms) done(() => fail(new Error("timed out")));
+  }, 250);
+  el.addEventListener(ev, h); el.addEventListener("error", bad);
 });
 
 const isoLocal = (d) => d ? d.toISOString().slice(0, 19) : null;   // camera time, kept as written
@@ -376,15 +388,22 @@ function frameCopy(source, w, h) {
  */
 export async function scanVideo(file, det, { mode, level, target, camera }, onProgress, shouldStop) {
   const [confident, check] = LEVELS[level];
-  const video = document.createElement("video");
-  video.muted = true; video.preload = "auto"; video.playsInline = true;
+  let video = null;
   const url = URL.createObjectURL(file);
   const rec = await recordingTime(file);
   const item = { name: file.name, file: file.name, kind: "video", camera, url, sightings: [], tracks: [], counts: {},
     datetime: isoLocal(rec), time_source: rec ? "camera" : "unknown", status: "empty" };
   try {
-    video.src = url;
-    try { await waitFor(video, "loadedmetadata"); } catch { throw new Error("this browser can't play this video format"); }
+    for (let attempt = 1; ; attempt++) {              // a video that won't open is tried once more, on a fresh player
+      video = document.createElement("video");
+      video.muted = true; video.preload = "auto"; video.playsInline = true; video.src = url;
+      try { await waitFor(video, "loadedmetadata", 30000); break; }
+      catch (e) {
+        video.removeAttribute("src"); video.load();
+        if (attempt === 2) throw new Error(e.message === "timed out" ? "the video took too long to open" : e.message);
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
     if (!video.videoWidth) throw new Error("this browser can't play this video format");
     const dur = video.duration, w = video.videoWidth, h = video.videoHeight;
     Object.assign(item, { duration: dur, width: w, height: h });
@@ -433,7 +452,7 @@ export async function scanVideo(file, det, { mode, level, target, camera }, onPr
   } catch (e) {
     item.status = "error"; item.error = e.message;
   } finally {
-    video.removeAttribute("src"); video.load();
+    if (video) { video.removeAttribute("src"); video.load(); }
   }
   return item;
 }
