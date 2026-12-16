@@ -717,6 +717,9 @@ class Scanner:
         stem = f"{_safe(camera)}__{_safe(path.stem)}"
         for tr in tracks:
             confident, why = self.track_verdict(tr)
+            if why == "too close to the lens":     # a hand, face or clothing during set-up: not a sighting
+                self.log("INFO", f"file={path.name} ignored track {tr.id} ({tr.name}, {tr.best_conf:.0%}): {why}")
+                continue
             sight = {"id": f"{stem}__t{tr.id}", "track": tr.id, "name": tr.name, "start": round(tr.start, 2),
                      "end": round(tr.end, 2), "best_conf": round(tr.best_conf, 4), "mean_conf": round(tr.mean_conf, 4),
                      "confident": bool(confident), "review": None, "snapshot": None}
@@ -815,6 +818,7 @@ class Scanner:
                 "night": is_night(frame), "sightings": [], "tracks": [], "clips": [], "counts": {}}
         stem = f"{_safe(camera)}__{_safe(path.stem)}"
         items = []
+        dets = [d for d in dets if not d.get("blur")]          # right against the lens: not a sighting
         for k, d in enumerate(sorted(dets, key=lambda d: -d["conf"]), 1):
             confident = d["conf"] >= self.confident and not d.get("blur")
             items.append({**d, "id": k})

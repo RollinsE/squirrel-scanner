@@ -441,6 +441,7 @@ export async function scanVideo(file, det, { mode, level, target, camera }, onPr
     item.night = nightVotes >= 2;
     for (const tr of tracker.close()) {
       const s = summarise(tr), [ok, why] = verdict(tr, level);
+      if (why === "too close to the lens") continue;     // a hand, face or clothing during set-up: not a sighting
       item.tracks.push({ id: tr.id, name: s.name, points: tr.points });
       const b = best[tr.id];
       item.sightings.push({ id: `${file.name}#${tr.id}`, track: tr.id, name: s.name, start: tr.points[0].t,
@@ -470,7 +471,7 @@ export async function scanPhoto(file, det, { level, target, camera }) {
     const dets = await det.detect(img, img.width, img.height, check, canvas);
     markCloseUps(img, img.width, img.height, dets, canvas);
     item.night = isNight(img, img.width, img.height, canvas);
-    const boxes = dets.map((d, i) => ({ ...d, id: i + 1 }));
+    const boxes = dets.filter((d) => !d.blur).map((d, i) => ({ ...d, id: i + 1 }));   // against the lens: not a sighting
     for (const b of boxes) {
       item.counts[b.name] = (item.counts[b.name] || 0) + 1;
       item.tracks.push({ id: b.id, name: b.name, points: [point(0, b)] });
