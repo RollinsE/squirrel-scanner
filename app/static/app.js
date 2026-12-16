@@ -723,7 +723,7 @@ VIEWS.settings = async function () {
     $("#view").innerHTML = `<header><h1>About</h1></header>
     <section class="card"><h2>About this version</h2>
       <p class="lead">This version of Squirrel Scanner runs entirely in your web browser. Your videos and photos are checked on this computer and never uploaded.</p>
-      <p class="lead">${m && !m.error ? `It uses the model <b>${esc(m.file)}</b>, which finds ${esc(m.classes.join(", ").toLowerCase())}.` : ""} Results stay until you close or reload this page; download the CSV to keep them.</p>
+      <p class="lead">${m && !m.error ? `It uses the model <b>${esc(m.file)}</b>, which finds ${esc(m.classes.join(", ").toLowerCase())}. On this computer it runs on ${esc(m.engine)}${m.check === "failed" ? ", and its answers didn't match the desktop app's, so results may differ" : ""}.` : ""} Results stay until you close or reload this page; download the CSV to keep them.</p>
       <p class="lead">The desktop app does more: scanning whole folders where they are, saved clips, sorting, a printable report, ArcGIS exports with camera locations, and other wildlife with MegaDetector.</p>
       <p class="muted" style="margin:0">Squirrel Scanner · open source under the AGPL-3.0 licence.</p></section>`;
     return;

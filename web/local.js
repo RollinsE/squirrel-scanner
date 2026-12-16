@@ -14,14 +14,19 @@ const last = { mode: "track", level: "balanced" };
 
 async function loadModel() {
   try {
-    try { modelFile = (await (await fetch("model.json")).json()).file || modelFile; } catch { /* name unknown */ }
+    let checks = [];
+    try { const j = await (await fetch("model.json")).json(); modelFile = j.file || modelFile; checks = j.checks || []; }
+    catch { /* name unknown */ }
     const r = await fetch("model.onnx");
     if (!r.ok) throw new Error("model file missing");
     const buf = await r.arrayBuffer();
-    if (window.TEST_INFER) { det = new Detector(readModelInfo(buf), window.TEST_INFER); det.info.backend = "test"; return; }
+    if (window.TEST_INFER) {
+      det = new Detector(readModelInfo(buf), window.TEST_INFER); det.info.backend = "test";
+      det.info.check = await det.selfCheck(checks); return;
+    }
     if (!window.ort) throw new Error("couldn't load ONNX Runtime");
     window.ort.env.wasm.wasmPaths = ORT_DIST;
-    det = await Detector.load(buf, window.ort);
+    det = await Detector.load(buf, window.ort, checks);
   } catch (e) { modelError = e.message; }
 }
 
@@ -35,7 +40,8 @@ function model() {
   if (modelError) return { file: modelFile, error: modelError };
   if (!det) return null;
   const names = Object.values(det.names);
-  return { path: modelFile, file: modelFile, names, classes: names.map(friendly), date: det.info.date, target: target() };
+  return { path: modelFile, file: modelFile, names, classes: names.map(friendly), date: det.info.date, target: target(),
+           engine: det.info.backend === "webgpu" ? "the graphics card" : "the processor", check: det.info.check };
 }
 
 function reviewCount() {

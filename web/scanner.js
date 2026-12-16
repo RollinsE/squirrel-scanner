@@ -60,24 +60,45 @@ export class Detector {
   /** run(data: Float32Array, dims) -> {data, dims}; ONNX Runtime Web in the page, or a test stand-in. */
   constructor(info, run) { this.info = info; this.run = run; this.names = info.names; [this.h, this.w] = info.imgsz; }
 
-  static async load(buf, ort) {
+  static async load(buf, ort, checks = []) {
     const info = readModelInfo(buf);
-    // The graphics card (WebGPU) is much faster; some accept it but then fail on the first frame,
-    // so each backend is tried with a blank frame before it's used. Otherwise the CPU (WebAssembly).
+    // The graphics card (WebGPU) is much faster, but on some cards it gives the model wrong answers.
+    // Each engine is first run on pictures whose scores are known (from the desktop app's engine);
+    // the first that gets them right is used. Otherwise the CPU (WebAssembly), which is exact but slower.
     const [h, w] = info.imgsz;
-    let session = null;
+    let found = null;
     for (const ep of ["webgpu", "wasm"]) {
       try {
         const s = await ort.InferenceSession.create(buf, { executionProviders: [ep] });
         await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", new Float32Array(3 * h * w), [1, 3, h, w]) });
-        session = s; info.backend = ep; break;
-      } catch (e) { if (ep === "wasm") throw e; }
+        const det = new Detector({ ...info, backend: ep }, async (data, dims) => {
+          const res = await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", data, dims) });
+          return { data: res[s.outputNames[0]].data, dims: res[s.outputNames[0]].dims };
+        });
+        det.info.check = await det.selfCheck(checks);
+        found = det;
+        if (det.info.check !== "failed") break;
+        console.warn(`Squirrel Scanner: ${ep} gave the wrong answers on the check pictures.`);
+      } catch (e) { if (ep === "wasm" && !found) throw e; }
     }
-    const input = session.inputNames[0], output = session.outputNames[0];
-    return new Detector(info, async (data, dims) => {
-      const res = await session.run({ [input]: new ort.Tensor("float32", data, dims) });
-      return { data: res[output].data, dims: res[output].dims };
-    });
+    return found;
+  }
+
+  /** Run the model on the check pictures and compare with the scores they should get. */
+  async selfCheck(checks) {
+    if (!checks || !checks.length) return "skipped";
+    const canvas = document.createElement("canvas");
+    for (const c of checks) {
+      const img = await createImageBitmap(await (await fetch(c.image)).blob(),
+        { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+      const { data } = this.prepare(img, img.width, img.height, canvas);     // already model-sized
+      const got = {};
+      for (const d of this.decode(await this.run(data, [1, 3, this.h, this.w]), 0.05, 1, 0, 0, this.w, this.h))
+        got[d.name] = Math.max(got[d.name] || 0, d.conf);
+      for (const name of new Set([...Object.keys(got), ...Object.keys(c.scores)]))
+        if (Math.abs((got[name] || 0) - (c.scores[name] || 0)) > 0.1) return "failed";
+    }
+    return "passed";
   }
 
   /** Letterbox a drawable (video frame, image) into the model's input, as Ultralytics does. */

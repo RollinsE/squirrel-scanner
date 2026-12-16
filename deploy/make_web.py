@@ -79,7 +79,29 @@ for name in ("app.css", "app.js", "logo.png"):
 for name in ("scanner.js", "local.js"):
     shutil.copy2(web / name, out / name)
 shutil.copy2(models[0], out / "model.onnx")
-(out / "model.json").write_text(json.dumps({"file": models[0].name}), encoding="utf-8")   # its real name, for display
+
+
+def engine_checks(model: Path) -> list:
+    """Pictures with the scores the model gives them here. The page runs the model on the same
+    pictures when it loads; if the graphics card gets different answers it falls back to the CPU."""
+    import cv2
+    sys.path.insert(0, str(root))
+    from app.engine.detector import OnnxDetector, letterbox
+    det, checks = OnnxDetector(str(model)), []
+    for i, src in enumerate(sorted((web / "check").glob("*.jpg"))):
+        img = letterbox(cv2.imread(str(src)), det.size)[0]          # already model-sized, so the page needn't resize
+        cv2.imwrite(str(out / f"check{i}.png"), img)
+        scores = {}
+        for d in det.detect(img, conf=0.05):
+            scores[d.name] = round(max(scores.get(d.name, 0), d.conf), 4)
+        checks.append({"image": f"check{i}.png", "scores": scores})
+    return checks
+
+
+info = {"file": models[0].name}                                    # its real name, for display
+if (web / "check").is_dir():
+    info["checks"] = engine_checks(models[0])
+(out / "model.json").write_text(json.dumps(info), encoding="utf-8")
 
 page = (static / "index.html").read_text(encoding="utf-8")
 page = page.replace('<script src="/static/app.js"></script>', '<script type="module" src="local.js"></script>')
