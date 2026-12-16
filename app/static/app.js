@@ -673,6 +673,48 @@ VIEWS.review = async function () {
   }));
 };
 
+/* --------------------------------------------------------------------- help */
+VIEWS.help = async function () {
+  const b = STATE.browser, t = (STATE.model && STATE.model.target) ? friendly(STATE.model.target).toLowerCase() : "red squirrel";
+  const sec = (title, body) => `<section class="card help"><h2>${title}</h2>${body}</section>`;
+  $("#view").innerHTML = `<header><h1>Help</h1><p class="lead">How to get the most out of Squirrel Scanner.</p></header>
+  ${sec("Checking footage", `<ol>
+    <li>${b ? "On <b>New scan</b>, drop your videos or photos into the box, or click <i>choose files</i>." : "On <b>New scan</b>, choose the folder with your camera footage. Subfolders are treated as separate cameras, named after the folder."}</li>
+    <li>Pick a scan type (below), then <b>Start scan</b>. You can pause or stop at any time; what's been checked so far is kept.</li>
+    <li>When it finishes, open <b>Results</b>, then go through the <b>Review queue</b>.</li></ol>`)}
+  ${sec("Scan types", `<dl>
+    <dt>Quick check</dt><dd>Stops reading a video as soon as it's sure there's a ${t}. The fastest way to sort a big batch into "${t}" and "empty".</dd>
+    <dt>Find every sighting</dt><dd>Reads every video to the end and lists each visit, with a snapshot of each.</dd>
+    <dt>Find and track</dt><dd>As above, plus boxes that follow each animal when you play the video back. The slowest, and the best for looking through results.</dd></dl>`)}
+  ${sec("How careful (under More options)", `<dl>
+    <dt>Fewer false alarms</dt><dd>Only counts sightings the model is very sure about. Fewer mistakes, but more misses.</dd>
+    <dt>Balanced</dt><dd>The default, and right for most footage.</dd>
+    <dt>Catch more</dt><dd>Counts weaker detections too. Fewer misses, but more for you to check.</dd></dl>`)}
+  ${sec("Reading the results", `<ul>
+    <li><b>Dots in the list:</b> <span class="hdot" style="background:#8A2433"></span>${t}, <span class="hdot" style="background:#C98A00"></span>needs a look, <span class="hdot" style="background:#3C6E9E"></span>another animal, <span class="hdot" style="background:#A3ADA8"></span>empty.</li>
+    <li><b>Boxes:</b> solid when the model is sure, dashed when it isn't. The percentage is how sure it is.</li>
+    <li><b>Marks on the timeline</b> show when each animal was seen; click one to jump there.</li>
+    <li><b>"One frame only":</b> seen in a single frame without being very sure, so it needs a person to check.</li>
+    <li><b>"Too close to the lens":</b> something big and blurry right in front of the camera, such as a hand or face while the camera was being set up.</li>
+    <li>Dates and times are read from inside the video, so they're when it was recorded${b ? "" : ", even after files have been copied"}.</li></ul>`)}
+  ${sec("The review queue", `<p>Anything the model wasn't sure about waits here for a quick <b>Yes</b>, <b>No</b> or <b>Not sure</b>. Your answers correct the results${b ? "" : " and the exports, and are saved as labelled pictures in <i>Training examples</i> (inside the results folder), ready to help train the next model"}.</p>
+    <p class="muted">${b ? "Answers last until you close this page." : "Items stay in the queue until you answer them, even after new scans. Use <i>Show</i> to see one scan at a time."}</p>`)}
+  ${b ? sec("Keeping your results", `<p>Nothing is stored online. Use <b>Download CSV</b> on the Results page before you close the page; the CSV opens in Excel and can be added to a map.</p>
+    <p>The desktop app also sorts files into folders, saves clips, makes a printable report, adds camera locations for ArcGIS and can find other wildlife.</p>`)
+  : sec("Reports, exports and maps", `<ul>
+    <li><b>Report:</b> a summary with every sighting and its snapshot. It opens in your web browser; use Print → Save as PDF to keep it.</li>
+    <li><b>Export for ArcGIS (CSV)</b> and <b>GeoJSON:</b> one row per sighting with its date, time and camera location.</li>
+    <li><b>Camera locations:</b> add each camera's coordinates in Settings. Exports pick them up straight away, with no need to rescan.</li>
+    <li><b>Sort videos:</b> copies files into "${friendly(STATE.model ? STATE.model.target : "red")}", "Needs a look" and "Empty" folders. Your originals are never moved.</li></ul>`)}
+  ${sec("If something goes wrong", `<ul>
+    ${b ? `<li><b>"This browser can't play this video format":</b> browsers can't open AVI files. Use the desktop app for those.</li>
+    <li><b>Slow scans:</b> Chrome or Edge are fastest. Quick check is quickest for large batches.</li>`
+    : `<li><b>Slow scans:</b> Quick check is much faster than the other two. Bigger models are slower.</li>
+    <li><b>A file "couldn't be fully checked":</b> the video is probably damaged near the end. Anything found before that point is kept.</li>
+    <li><b>Show technical log</b> on the scanning page has details that help if you report a problem.</li>`}
+    <li>Results come from an AI model: check anything important yourself before acting on it.</li></ul>`)}`;
+};
+
 /* --------------------------------------------------------------------- settings */
 VIEWS.settings = async function () {
   const web = STATE.web;
