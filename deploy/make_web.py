@@ -84,7 +84,12 @@ shutil.copy2(models[0], out / "model.onnx")
 def engine_checks(model: Path) -> list:
     """Pictures with the scores the model gives them here. The page runs the model on the same
     pictures when it loads; if the graphics card gets different answers it falls back to the CPU."""
-    import cv2
+    try:
+        import cv2, onnxruntime  # noqa: F401
+    except ImportError:
+        sys.exit("This needs OpenCV and ONNX Runtime. Run it with the app's build environment:\n"
+                 "    .venv-app\\Scripts\\python deploy\\make_web.py\n"
+                 "or install them:  py -3.12 -m pip install opencv-python-headless onnxruntime")
     sys.path.insert(0, str(root))
     from app.engine.detector import OnnxDetector, letterbox
     det, checks = OnnxDetector(str(model)), []
