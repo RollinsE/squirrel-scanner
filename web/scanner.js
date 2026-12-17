@@ -12,7 +12,10 @@ const DENSE_START_FPS = 10;        // ...because many visits are over in under a
 const ONE_FRAME_MIN = 0.70;        // a sighting seen in one frame only needs this to count
 const NMS_IOU = 0.6;
 const CLOSE_AREA = 0.08;           // a box this big (share of the picture)...
-const CLOSE_SHARPNESS = 0.5;       // ...and this much blurrier than the rest is something against the lens
+const CLOSE_SMEAR = 0.15;          // ...this much blurrier than the rest is something against the lens,
+const CLOSE_SHARPNESS = 0.5;       // ...or this much if it also runs into the edge of the frame
+const CLOSE_EDGE = 0.04;
+const CLOSE_KEEP_CONF = 0.90;      // never dropped when the model is this sure
 
 const FRIENDLY = { red: "Red squirrel", grey: "Grey squirrel", gray: "Grey squirrel", marten: "Pine marten", person: "Person" };
 const COLOURS = { target: "#F07A40", check: "#F2C14E", other: "#5B9BD5" };
@@ -270,7 +273,9 @@ function markCloseUps(source, sw, sh, dets, canvas) {
   const whole = sharpness(g, W, 0, 0, W, H);
   for (const d of big) {
     const [x1, y1, x2, y2] = d.box.map((v) => Math.round(v * k));
-    if (sharpness(g, W, x1, y1, Math.min(x2, W), Math.min(y2, H)) < CLOSE_SHARPNESS * whole) d.blur = true;
+    const inside = sharpness(g, W, x1, y1, Math.min(x2, W), Math.min(y2, H));
+    const atEdge = Math.min(d.box[0], d.box[1], sw - d.box[2], sh - d.box[3]) < CLOSE_EDGE * Math.max(sw, sh);
+    if (inside < CLOSE_SMEAR * whole || (atEdge && inside < CLOSE_SHARPNESS * whole)) d.blur = true;
   }
 }
 
@@ -288,7 +293,8 @@ function verdict(tr, level) {
   const s = summarise(tr);
   const pts = tr.points.filter((p) => p.conf >= check);
   const use = pts.length ? pts : tr.points;
-  if (2 * use.filter((p) => p.blur).length >= use.length) return [false, "too close to the lens"];
+  if (2 * use.filter((p) => p.blur).length >= use.length)
+    return [false, s.best < CLOSE_KEEP_CONF ? "too close to the lens" : "very close to the camera"];
   if (s.best < confident || s.mean < check) return [false, ""];
   if (s.hits === 1 && s.best < Math.max(ONE_FRAME_MIN, confident + 0.15)) return [false, "one frame only"];
   return [true, ""];
@@ -471,7 +477,7 @@ export async function scanPhoto(file, det, { level, target, camera }) {
     const dets = await det.detect(img, img.width, img.height, check, canvas);
     markCloseUps(img, img.width, img.height, dets, canvas);
     item.night = isNight(img, img.width, img.height, canvas);
-    const boxes = dets.filter((d) => !d.blur).map((d, i) => ({ ...d, id: i + 1 }));   // against the lens: not a sighting
+    const boxes = dets.filter((d) => !d.blur || d.conf >= CLOSE_KEEP_CONF).map((d, i) => ({ ...d, id: i + 1 }));   // against the lens: not a sighting
     for (const b of boxes) {
       item.counts[b.name] = (item.counts[b.name] || 0) + 1;
       item.tracks.push({ id: b.id, name: b.name, points: [point(0, b)] });
