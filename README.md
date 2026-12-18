@@ -4,6 +4,8 @@
 
 Squirrel Scanner finds red squirrels in camera-trap footage. I built it for red squirrel monitoring on Brownsea Island, where going through thousands of trail camera clips by hand takes up a lot of time.
 
+**[Try the demo in your browser](https://huggingface.co/spaces/Rollins-Edeh/Squirrel_Scanner)**: no install needed, and your files stay on your computer.
+
 ![Red squirrels detected in trail camera footage, by day and at night](docs/images/detections.jpg)
 
 You point it at a folder of videos or photos and it picks out the ones with squirrels in them. It follows each squirrel through the clip, so you can play it back with the box moving with the animal, and anything it isn't sure about goes into a short review queue for a person to check.
