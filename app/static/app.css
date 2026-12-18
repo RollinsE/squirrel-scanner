@@ -176,3 +176,12 @@ dialog.ask .row { display: flex; gap: 10px; justify-content: flex-end; }
 .btn.danger:hover { background: #741b29; }
 
 .qgroup { margin-top: 18px; } .qgroup h2 { font-size: 1.05rem; margin: 0 0 10px; }
+
+/* Help page */
+.help h2 { margin-bottom: 4px; }
+.help ol, .help ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.help dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; }
+.help dt { font-weight: 600; } .help dd { margin: 0; color: var(--ink-2); }
+.help p { margin: 0; }
+.hdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 6px; vertical-align: baseline; }
+@media (max-width: 700px) { .help dl { grid-template-columns: 1fr; } }

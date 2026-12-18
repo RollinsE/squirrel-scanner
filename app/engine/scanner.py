@@ -54,10 +54,16 @@ ONE_FRAME_MIN = 0.70
 # the trees. Vehicles are ignored (at a feeder they can only be false alarms).
 EXTRA_MIN_CONF = 0.40
 EXTRA_IGNORE = {"vehicle"}
-# "Too close to the lens": a box covering at least this share of the picture whose inside is
-# much less sharp than the picture as a whole (a hand, glove or face during camera set-up).
+# "Too close to the lens": a box covering at least this share of the picture whose inside is far
+# less sharp than the picture as a whole (a hand, glove, face or clothing during camera set-up).
+# Very smeared counts anywhere; fairly soft only when the box runs into the edge of the frame,
+# as things against the lens get cut off by it (a close animal in view is softer than bark, but
+# not that soft, and sits inside the frame). Tracks the model is very sure about are never dropped.
 CLOSE_AREA = 0.08
+CLOSE_SMEAR = 0.15
 CLOSE_SHARPNESS = 0.5
+CLOSE_EDGE = 0.04
+CLOSE_KEEP_CONF = 0.90
 
 FRIENDLY = {"red": "Red squirrel", "grey": "Grey squirrel", "gray": "Grey squirrel", "marten": "Pine marten",
             "person": "Person", "animal": "Other animal", "vehicle": "Vehicle"}
@@ -85,7 +91,9 @@ def mark_close_ups(frame: np.ndarray, dets: List[Dict]) -> None:
     for d in big:
         x1, y1, x2, y2 = [int(round(v * s)) for v in d["box"]]
         inside = _sharpness(grey[max(0, y1):max(0, y2), max(0, x1):max(0, x2)])
-        if inside < CLOSE_SHARPNESS * whole:
+        bx1, by1, bx2, by2 = d["box"]
+        at_edge = min(bx1, by1, w - bx2, h - by2) < CLOSE_EDGE * max(w, h)
+        if inside < CLOSE_SMEAR * whole or (at_edge and inside < CLOSE_SHARPNESS * whole):
             d["blur"] = True
 
 
@@ -597,6 +605,9 @@ class Scanner:
         elif st == "empty":
             self.feed("empty", f"Nothing found in {name}",
                       "Probably wind, light or moving branches" if item["kind"] == "video" else "")
+        elif st == "check" and all(x["confident"] or x.get("note") == "too close to the lens" for x in item["sightings"]):
+            self.feed("check", f"Something against the lens in {name}",
+                      "Probably a hand or clothing while the camera was set up: added to your review queue")
         elif st == "check":
             best = max((x["best_conf"] for x in item["sightings"]), default=0)
             self.feed("check", f"Possible {friendly_name(self.target).lower()} in {name}",
@@ -714,6 +725,9 @@ class Scanner:
         stem = f"{_safe(camera)}__{_safe(path.stem)}"
         for tr in tracks:
             confident, why = self.track_verdict(tr)
+            if why == "too close to the lens":     # a hand, face or clothing during set-up: not a sighting
+                self.log("INFO", f"file={path.name} ignored track {tr.id} ({tr.name}, {tr.best_conf:.0%}): {why}")
+                continue
             sight = {"id": f"{stem}__t{tr.id}", "track": tr.id, "name": tr.name, "start": round(tr.start, 2),
                      "end": round(tr.end, 2), "best_conf": round(tr.best_conf, 4), "mean_conf": round(tr.mean_conf, 4),
                      "confident": bool(confident), "review": None, "snapshot": None}
@@ -740,7 +754,7 @@ class Scanner:
         """Is this track a confident sighting? If not, why it needs a look ("" if just unsure)."""
         pts = [p for p in tr.points if p["conf"] >= self.check] or tr.points
         if sum(1 for p in pts if p.get("blur")) * 2 >= len(pts):
-            return False, "too close to the lens"
+            return False, "too close to the lens" if tr.best_conf < CLOSE_KEEP_CONF else "very close to the camera"
         if tr.best_conf < self.confident or tr.mean_conf < self.check:
             return False, ""
         if tr.hits == 1 and tr.best_conf < max(ONE_FRAME_MIN, self.confident + 0.15):
@@ -812,6 +826,7 @@ class Scanner:
                 "night": is_night(frame), "sightings": [], "tracks": [], "clips": [], "counts": {}}
         stem = f"{_safe(camera)}__{_safe(path.stem)}"
         items = []
+        dets = [d for d in dets if not d.get("blur") or d["conf"] >= CLOSE_KEEP_CONF]   # against the lens: not a sighting
         for k, d in enumerate(sorted(dets, key=lambda d: -d["conf"]), 1):
             confident = d["conf"] >= self.confident and not d.get("blur")
             items.append({**d, "id": k})

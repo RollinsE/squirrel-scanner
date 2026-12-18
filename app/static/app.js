@@ -12,7 +12,17 @@ const DOTS = { target: "#8A2433", check: "#C98A00", other: "#3C6E9E", empty: "#A
 let STATE = null;        // from /api/state
 let POLL = null;
 
+// In the browser version (web/local.js) there is no server: requests are answered in the page.
+const LOCAL = window.LOCAL_API || null;
+const originalURL = (id, idx) => LOCAL ? LOCAL.originalURL(id, idx) : `/api/original/${id}/${idx}`;
+const mediaURL = (id, p) => LOCAL ? LOCAL.mediaURL(id, p) : `/api/media/${id}/${p}`;
+
 async function api(path, opts = {}) {
+  if (LOCAL) {
+    const r = await LOCAL.request(path, opts);
+    if (r.status >= 400) throw new Error((r.data && r.data.message) || "Something went wrong");
+    return r.data;
+  }
   const o = { ...opts };
   if (o.json !== undefined) { o.method = o.method || "POST"; o.headers = { "Content-Type": "application/json" }; o.body = JSON.stringify(o.json); }
   const r = await fetch(path, o);
@@ -110,7 +120,7 @@ VIEWS.new = async function () {
   <section class="card">
     <h2>1. ${web ? "Add your videos or photos" : "Choose a folder"}</h2>
     ${web ? `
-      <div class="drop" id="drop" tabindex="0" role="button">Drop videos or photos here, or <u>choose files</u><br><span class="muted">Up to ${STATE.max_upload_mb} MB at a time. They're only used for this scan.</span></div>
+      <div class="drop" id="drop" tabindex="0" role="button">Drop videos or photos here, or <u>choose files</u><br><span class="muted">${STATE.browser ? "They're checked here in your browser and never uploaded." : `Up to ${STATE.max_upload_mb} MB at a time. They're only used for this scan.`}</span></div>
       <input type="file" id="files" multiple accept="video/*,image/*" class="hidden">` : `
       <div class="row">
         <label for="folder" class="hidden">Folder of videos or photos</label>
@@ -124,7 +134,7 @@ VIEWS.new = async function () {
     <div class="row hidden" id="cam-row">
       <label for="camera" class="muted" id="cam-label">Camera name</label>
       <input type="text" id="camera" style="width:240px;height:40px">
-      <span class="muted">Camera names place sightings on the map (Settings → Camera locations).</span>
+      ${STATE.browser ? "" : `<span class="muted">Camera names place sightings on the map (Settings → Camera locations).</span>`}
     </div>
   </section>
   <section class="card">
@@ -140,17 +150,17 @@ VIEWS.new = async function () {
     <div id="more-body" class="hidden" style="padding:4px 0 14px;display:flex;flex-direction:column;gap:14px">
       <div><div style="font-weight:500;font-size:14px;margin-bottom:8px">How careful should it be?</div>
         <div class="seg" role="group" aria-label="Sensitivity">${LEVELS.map((l) => `<button data-level="${l.id}">${l.label}</button>`).join("")}</div></div>
-      ${opt("other_species", "Also find other animals and people", hasExtra ? "Slower: also runs MegaDetector, which finds any animal or person." : "Needs MegaDetector, which isn't in this copy of the app.", !hasExtra)}
-      ${opt("save_clips", "Save a short clip of each sighting", "Easy to share with the team")}
+      ${STATE.browser ? "" : opt("other_species", "Also find other animals and people", hasExtra ? "Slower: also runs MegaDetector, which finds any animal or person." : "Needs MegaDetector, which isn't in this copy of the app.", !hasExtra)}
+      ${STATE.browser ? "" : `${opt("save_clips", "Save a short clip of each sighting", "Easy to share with the team")}
       ${opt("blur_people", "Blur people in saved images", hasExtra ? "Recommended if results are shared. Works when “other animals and people” is on." : "Needs MegaDetector, which isn't in this copy of the app.", !hasExtra)}
-      ${opt("sort_when_done", "Sort into folders when finished", "Copies files into Red squirrel, Needs a look and Empty folders. Originals stay put.")}
+      ${opt("sort_when_done", "Sort into folders when finished", "Copies files into Red squirrel, Needs a look and Empty folders. Originals stay put.")}`}
       ${web ? "" : `<div class="opt"><div class="t"><b>Where to save results</b><span>Leave empty to save next to the videos, in “Squirrel Scanner results”.</span></div>
         <div class="row" style="gap:8px;flex-wrap:nowrap"><input type="text" id="outdir" style="width:300px;height:40px" value="${esc(L.out_dir || "")}" placeholder="Next to the videos" aria-label="Where to save results">
         <button class="btn" id="pick-outdir" type="button">Browse…</button></div></div>`}
     </div>
   </section>
   <div class="row spread">
-    <span class="muted">Your last settings are remembered</span>
+    <span class="muted">${STATE.browser ? "Results stay until you close this page" : "Your last settings are remembered"}</span>
     <div class="row"><span id="estimate" style="color:var(--ink-2)"></span>
       <button class="btn primary big" id="start">Start scan <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
   </div>`;
@@ -221,7 +231,7 @@ VIEWS.new = async function () {
       if (!files || !files.length) return;
       const fd = new FormData();
       [...files].forEach((f) => fd.append("files", f));
-      drop.innerHTML = `Uploading ${files.length} file${files.length === 1 ? "" : "s"}…`;
+      drop.innerHTML = `${STATE.browser ? "Adding" : "Uploading"} ${files.length} file${files.length === 1 ? "" : "s"}…`;
       try { const r = await api("/api/upload", { method: "POST", body: fd }); drop.innerHTML = `${r.files.length} file${r.files.length === 1 ? "" : "s"} ready. Drop more to add them, or <u>choose files</u>.`; }
       catch (e) { drop.innerHTML = `Upload failed: ${esc(e.message)}. Try fewer or smaller files.`; }
       loadInfo();
@@ -392,6 +402,8 @@ function itemSub0(f, res) {
   const kept = f.sightings.filter((x) => x.review !== "no" && x.name.toLowerCase() !== "person");
   const best = Math.max(0, ...kept.map((x) => x.best_conf));
   const note = kept.map((x) => x.note).find(Boolean);
+  if (st === "check" && kept.length && kept.every((x) => x.note === "too close to the lens"))
+    return "Something right against the lens, probably not a squirrel · needs a look";
   if (st === "check") return `Possible ${friendly(target).toLowerCase()} · ${Math.round(best * 100)}%${note ? " · " + note : ""}`;
   const n = f.counts[st] || 1;
   const extras = [f.night ? "night" : "", f.stopped_early ? "stopped at first" : ""].filter(Boolean).join(" · ");
@@ -416,6 +428,7 @@ function summaryStrip(m) {
 // In the desktop window, files can't be downloaded like in a browser: save them with a Save dialog.
 document.addEventListener("click", async (e) => {
   const a = e.target.closest && e.target.closest('a[href^="/api/export"], a[href^="/api/report"]');
+  if (a && LOCAL) { e.preventDefault(); LOCAL.download(a.getAttribute("href")); return; }
   if (!a || !STATE || STATE.web) return;
   e.preventDefault();
   try {
@@ -447,12 +460,12 @@ VIEWS.results = async function (id) {
     <div><p class="crumb">${esc(res.cameras && res.cameras.length > 1 ? `${res.cameras.length} cameras` : res.camera)} · scanned ${esc(fmtWhen(res.started))} · ${res.files.length} files ${tracking ? `· <span class="chip">Tracking on</span>` : ""} ${res.status === "running" ? `· <span class="chip warn">Still scanning</span>` : res.status === "cancelled" ? `· <span class="chip warn">Stopped early</span>` : ""}</p>
       <h1>${nFound ? `${friendly(target)}s in ${nFound} ${nFound === 1 ? noun.replace(/s$/, "") : noun}` : `No ${friendly(target).toLowerCase()}s found`}</h1></div>
     <div class="row">
-      <button class="btn primary" id="sort" title="Copies files into ${esc(friendly(target))}, Needs a look and Empty folders. Originals stay where they are.">
+      ${STATE.browser ? "" : `<button class="btn primary" id="sort" title="Copies files into ${esc(friendly(target))}, Needs a look and Empty folders. Originals stay where they are.">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z"/><path d="M12 12v5M9.5 14.5L12 17l2.5-2.5"/></svg>Sort ${noun}</button>
-      <a class="btn" href="/api/report/${esc(id)}.html" target="_blank" rel="noopener" title="Totals, cameras, time of day, every file with something in it. Prints to PDF.">Report</a>
-      <a class="btn" href="/api/export/${esc(id)}.csv">Export for ArcGIS (CSV)</a>
-      <a class="btn" href="/api/export/${esc(id)}.geojson">GeoJSON</a>
-      ${web ? `<a class="btn" href="/api/export/${esc(id)}.zip">Download everything</a>` : `<button class="btn" id="open-clips">Open clips folder</button><button class="btn" id="open-train" title="Frames you answered Yes or No to, with labels, ready to upload to Roboflow">Training examples</button>`}
+      <a class="btn" href="/api/report/${esc(id)}.html" target="_blank" rel="noopener" title="Totals, cameras, time of day, every file with something in it. Prints to PDF.">Report</a>`}
+      <a class="btn" href="/api/export/${esc(id)}.csv">${STATE.browser ? "Download CSV" : "Export for ArcGIS (CSV)"}</a>
+      ${STATE.browser ? "" : `<a class="btn" href="/api/export/${esc(id)}.geojson">GeoJSON</a>`}
+      ${STATE.browser ? "" : web ? `<a class="btn" href="/api/export/${esc(id)}.zip">Download everything</a>` : `<button class="btn" id="open-clips">Open clips folder</button><button class="btn" id="open-train" title="Frames you answered Yes or No to, with labels, ready to upload to Roboflow">Training examples</button>`}
     </div>
   </header>
   ${res.cameras_missing && res.cameras_missing.length && !web ? `<div class="note">No map location yet for ${esc(res.cameras_missing.join(", "))}, so ${res.cameras_missing.length === 1 ? "its" : "their"} rows in the export have no coordinates. <a href="#/settings">Add ${res.cameras_missing.length === 1 ? "it" : "them"} in Settings → Camera locations</a>, then export again (no need to rescan).</div>` : ""}
@@ -460,7 +473,7 @@ VIEWS.results = async function (id) {
   <div class="row">
     <label for="scan-pick" class="muted">Scan</label>
     <select id="scan-pick" style="height:40px">${scans.map((s) => `<option value="${esc(s.id)}" ${s.id === id ? "selected" : ""}>${esc(s.camera)} · ${esc(fmtWhen(s.started))}</option>`).join("")}</select>
-    ${scans.length > 1 ? `<span class="muted" style="margin-left:auto">All ${scans.length} scans in one file: <a href="/api/export-all.csv">CSV</a> · <a href="/api/export-all.geojson">GeoJSON</a></span>` : ""}
+    ${scans.length > 1 && !STATE.browser ? `<span class="muted" style="margin-left:auto">All ${scans.length} scans in one file: <a href="/api/export-all.csv">CSV</a> · <a href="/api/export-all.geojson">GeoJSON</a></span>` : ""}
   </div>
   <div class="results">
     <section class="player" aria-label="Viewer">
@@ -474,7 +487,7 @@ VIEWS.results = async function (id) {
     </section>
   </div>`;
   $("#scan-pick").onchange = (e) => { location.hash = `#/results/${e.target.value}`; };
-  $("#sort").onclick = async () => {
+  if ($("#sort")) $("#sort").onclick = async () => {
     const r = await api(`/api/sort/${id}`, { json: {} });
     toast(web ? `${r.copied} files sorted. Use “Download everything” to get the folders.` : `${r.copied} files copied into folders in ${r.folder}`, 6000);
     if (!web) api(`/api/open/${id}`, { json: { what: "sorted" } }).catch(() => {});
@@ -510,7 +523,7 @@ VIEWS.results = async function (id) {
       if (!selSight) return "";
       const a = askAbout(selSight, target);
       const said = selSight.was && selSight.review === "yes" ? `Saved: ${friendly(selSight.name).toLowerCase()}`
-        : { yes: "Saved: confirmed", no: "Saved: not one (kept as a training example)", unsure: "Saved: not sure" }[selSight.review];
+        : { yes: "Saved: confirmed", no: STATE.browser ? "Saved: not one" : "Saved: not one (kept as a training example)", unsure: "Saved: not sure" }[selSight.review];
       return `<div class="review"><b>${a.q}</b>${a.btns}
         ${said ? `<span class="status-pill" role="status">${said}</span>` : ""}</div>`;
     };
@@ -529,16 +542,16 @@ VIEWS.results = async function (id) {
     const legend = `<div class="legend"><span><i style="background:#8A2433"></i>${esc(friendly(target))}</span><span><i style="background:#C98A00"></i>Needs a look</span>${Object.keys(f.counts).some((k) => k !== target) ? `<span><i style="background:#3C6E9E"></i>Other animals</span>` : ""}${f.kind === "video" ? "<span>Click a mark to jump there</span>" : ""}</div>`;
 
     if (f.kind === "photo") {
-      stage.innerHTML = `<img class="frame" alt="${esc(f.name)}" src="/api/original/${id}/${idx}"><canvas></canvas><span class="fname">${esc(fileLabel)}</span>`;
+      stage.innerHTML = `<img class="frame" alt="${esc(f.name)}" src="${originalURL(id, idx)}"><canvas></canvas><span class="fname">${esc(fileLabel)}</span>`;
       const img = $("img", stage), cv = $("canvas", stage);
       const paint = () => drawBoxes(cv, img, img.naturalWidth, img.naturalHeight, sights.map((x) => ({ box: x.box, conf: x.best_conf, name: x.name, id: x.track })), res, selSight && selSight.track);
-      img.onload = paint; img.onerror = () => { if (selSight && selSight.snapshot) { img.src = `/api/media/${id}/${selSight.snapshot}`; img.onload = () => drawBoxes(cv, img, 1, 1, [], res); } };
+      img.onload = paint; img.onerror = () => { if (selSight && selSight.snapshot) { img.src = mediaURL(id, selSight.snapshot); img.onload = () => drawBoxes(cv, img, 1, 1, [], res); } };
       PLAY = { raf: 0, timer: 0 }; window.onresize = paint;
       ctl.innerHTML = `${legend}${sightButtons}${review()}`; wire(); return;
     }
 
     // videos: the browser plays the file itself; if it can't (some AVI files), show frames one by one
-    stage.innerHTML = `<video preload="auto" playsinline src="/api/original/${id}/${idx}"></video><img class="frame hidden" alt=""><canvas></canvas><span class="fname">${esc(fileLabel)}</span>`;
+    stage.innerHTML = `<video preload="auto" playsinline src="${originalURL(id, idx)}"></video><img class="frame hidden" alt=""><canvas></canvas><span class="fname">${esc(fileLabel)}</span>`;
     const video = $("video", stage), frameImg = $("img", stage), cv = $("canvas", stage);
     const dur = f.duration || 0;
     const marks = sights.map((x) => {
@@ -640,12 +653,12 @@ VIEWS.review = async function () {
   const shown = groups.filter((g) => pick === "all" || g.scan.id === pick);
   const label = (sc) => `${sc.camera} · scanned ${fmtWhen(sc.started)}`;
   const card = (k) => { const c = cards[k]; return `<div class="qcard" data-k="${k}">
-    ${c.x.snapshot ? `<img alt="Snapshot from ${esc(c.f.name)}" src="/api/media/${esc(c.scan.id)}/${esc(c.x.snapshot)}">` : ""}
+    ${c.x.snapshot ? `<img alt="Snapshot from ${esc(c.f.name)}" src="${esc(mediaURL(c.scan.id, c.x.snapshot))}">` : ""}
     <div class="body"><div><b>${esc(c.f.name)}</b><div class="muted">${esc(c.scan.camera)}${c.f.kind === "video" ? ` · at ${fmtTime(c.x.start)}` : ""} · ${Math.round(c.x.best_conf * 100)}% sure${c.x.note ? " · " + esc(c.x.note) : ""}</div></div>
       <div><b>${askAbout(c.x, c.res.target).q}</b>${askAbout(c.x, c.res.target).hint ? `<div class="muted">${askAbout(c.x, c.res.target).hint}</div>` : ""}</div>
       <div class="row">${askAbout(c.x, c.res.target).btns}
       <a class="linkbtn" href="#/results/${esc(c.scan.id)}">Open</a></div></div></div>`; };
-  v.innerHTML = `<header><h1>Review queue</h1><p class="lead">${cards.length ? `${cards.length} possible sighting${cards.length === 1 ? "" : "s"} the model wasn't sure about. A quick yes or no for each one keeps your results right, and saves examples for training the next model. They stay here until you answer them, even after new scans.` : "Nothing to review. Possible sightings the model isn't sure about will appear here."}</p></header>
+  v.innerHTML = `<header><h1>Review queue</h1><p class="lead">${cards.length ? `${cards.length} possible sighting${cards.length === 1 ? "" : "s"} the model wasn't sure about. A quick yes or no for each one keeps your results right${STATE.browser ? "" : ", and saves examples for training the next model"}. They stay here until you answer them, even after new scans.` : "Nothing to review. Possible sightings the model isn't sure about will appear here."}</p></header>
   ${groups.length > 1 ? `<div class="row"><label for="rq-scan" class="muted">Show</label>
     <select id="rq-scan"><option value="all">All scans (${cards.length})</option>
     ${groups.map((g) => `<option value="${esc(g.scan.id)}" ${g.scan.id === pick ? "selected" : ""}>${esc(label(g.scan))} (${g.ks.length})</option>`).join("")}</select></div>` : ""}
@@ -657,14 +670,66 @@ VIEWS.review = async function () {
     const c = cards[+el.dataset.k];
     await api(`/api/review/${c.scan.id}`, { json: { sighting: c.x.id, verdict: b.dataset.v } });
     el.style.opacity = .35; $$("button", el).forEach((x) => x.disabled = true);
-    toast({ yes: "Saved as confirmed", no: "Saved as not one, and kept as a training example", unsure: "Marked as not sure" }[b.dataset.v]);
+    toast({ yes: "Saved as confirmed", no: STATE.browser ? "Saved as not one" : "Saved as not one, and kept as a training example", unsure: "Marked as not sure" }[b.dataset.v]);
     refreshState();
   }));
+};
+
+/* --------------------------------------------------------------------- help */
+VIEWS.help = async function () {
+  const b = STATE.browser, t = (STATE.model && STATE.model.target) ? friendly(STATE.model.target).toLowerCase() : "red squirrel";
+  const sec = (title, body) => `<section class="card help"><h2>${title}</h2>${body}</section>`;
+  $("#view").innerHTML = `<header><h1>Help</h1><p class="lead">How to get the most out of Squirrel Scanner.</p></header>
+  ${sec("Checking footage", `<ol>
+    <li>${b ? "On <b>New scan</b>, drop your videos or photos into the box, or click <i>choose files</i>." : "On <b>New scan</b>, choose the folder with your camera footage. Subfolders are treated as separate cameras, named after the folder."}</li>
+    <li>Pick a scan type (below), then <b>Start scan</b>. You can pause or stop at any time; what's been checked so far is kept.</li>
+    <li>When it finishes, open <b>Results</b>, then go through the <b>Review queue</b>.</li></ol>`)}
+  ${sec("Scan types", `<dl>
+    <dt>Quick check</dt><dd>Stops reading a video as soon as it's sure there's a ${t}. The fastest way to sort a big batch into "${t}" and "empty".</dd>
+    <dt>Find every sighting</dt><dd>Reads every video to the end and lists each visit, with a snapshot of each.</dd>
+    <dt>Find and track</dt><dd>As above, plus boxes that follow each animal when you play the video back. The slowest, and the best for looking through results.</dd></dl>`)}
+  ${sec("How careful (under More options)", `<dl>
+    <dt>Fewer false alarms</dt><dd>Only counts sightings the model is very sure about. Fewer mistakes, but more misses.</dd>
+    <dt>Balanced</dt><dd>The default, and right for most footage.</dd>
+    <dt>Catch more</dt><dd>Counts weaker detections too. Fewer misses, but more for you to check.</dd></dl>`)}
+  ${sec("Reading the results", `<ul>
+    <li><b>Dots in the list:</b> <span class="hdot" style="background:#8A2433"></span>${t}, <span class="hdot" style="background:#C98A00"></span>needs a look, <span class="hdot" style="background:#3C6E9E"></span>another animal, <span class="hdot" style="background:#A3ADA8"></span>empty.</li>
+    <li><b>Boxes:</b> solid when the model is sure, dashed when it isn't. The percentage is how sure it is.</li>
+    <li><b>Marks on the timeline</b> show when each animal was seen; click one to jump there.</li>
+    <li><b>"One frame only":</b> seen in a single frame without being very sure, so it needs a person to check.</li>
+    <li><b>"Too close to the lens":</b> something big and blurry right in front of the camera, such as a hand or face while the camera was being set up.</li>
+    <li>Dates and times are read from inside the video, so they're when it was recorded${b ? "" : ", even after files have been copied"}.</li></ul>`)}
+  ${sec("The review queue", `<p>Anything the model wasn't sure about waits here for a quick <b>Yes</b>, <b>No</b> or <b>Not sure</b>. Your answers correct the results${b ? "" : " and the exports, and are saved as labelled pictures in <i>Training examples</i> (inside the results folder), ready to help train the next model"}.</p>
+    <p class="muted">${b ? "Answers last until you close this page." : "Items stay in the queue until you answer them, even after new scans. Use <i>Show</i> to see one scan at a time."}</p>`)}
+  ${b ? sec("Keeping your results", `<p>Nothing is stored online. Use <b>Download CSV</b> on the Results page before you close the page; the CSV opens in Excel and can be added to a map.</p>
+    <p>The desktop app also sorts files into folders, saves clips, makes a printable report, adds camera locations for ArcGIS and can find other wildlife.</p>`)
+  : sec("Reports, exports and maps", `<ul>
+    <li><b>Report:</b> a summary with every sighting and its snapshot. It opens in your web browser; use Print → Save as PDF to keep it.</li>
+    <li><b>Export for ArcGIS (CSV)</b> and <b>GeoJSON:</b> one row per sighting with its date, time and camera location.</li>
+    <li><b>Camera locations:</b> add each camera's coordinates in Settings. Exports pick them up straight away, with no need to rescan.</li>
+    <li><b>Sort videos:</b> copies files into "${friendly(STATE.model ? STATE.model.target : "red")}", "Needs a look" and "Empty" folders. Your originals are never moved.</li></ul>`)}
+  ${sec("If something goes wrong", `<ul>
+    ${b ? `<li><b>"This browser can't play this video format":</b> browsers can't open AVI files. Use the desktop app for those.</li>
+    <li><b>Slow scans:</b> Chrome or Edge are fastest. Quick check is quickest for large batches. Browsers slow a scan down while its tab is hidden, so keep it open on screen.</li>`
+    : `<li><b>Slow scans:</b> Quick check is much faster than the other two. Bigger models are slower.</li>
+    <li><b>A file "couldn't be fully checked":</b> the video is probably damaged near the end. Anything found before that point is kept.</li>
+    <li><b>Show technical log</b> on the scanning page has details that help if you report a problem.</li>`}
+    <li>Results come from an AI model: check anything important yourself before acting on it.</li></ul>`)}`;
 };
 
 /* --------------------------------------------------------------------- settings */
 VIEWS.settings = async function () {
   const web = STATE.web;
+  if (STATE.browser) {
+    const m = STATE.model;
+    $("#view").innerHTML = `<header><h1>About</h1></header>
+    <section class="card"><h2>About this version</h2>
+      <p class="lead">This version of Squirrel Scanner runs entirely in your web browser. Your videos and photos are checked on this computer and never uploaded.</p>
+      <p class="lead">${m && !m.error ? `It uses the model <b>${esc(m.file)}</b>, which finds ${esc(m.classes.join(", ").toLowerCase())}. On this computer it runs on ${esc(m.engine)}${m.check === "failed" ? ", and its answers didn't match the desktop app's, so results may differ" : ""}.` : ""} Results stay until you close or reload this page; download the CSV to keep them.</p>
+      <p class="lead">The desktop app does more: scanning whole folders where they are, saved clips, sorting, a printable report, ArcGIS exports with camera locations, and other wildlife with MegaDetector.</p>
+      <p class="muted" style="margin:0">Squirrel Scanner · open source under the AGPL-3.0 licence.</p></section>`;
+    return;
+  }
   if (web) {
     const m = STATE.model;
     $("#view").innerHTML = `<header><h1>Settings</h1></header>

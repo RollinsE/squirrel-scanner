@@ -1,4 +1,5 @@
-"""Make a folder ready to upload to a Hugging Face Space (the online version of the app).
+"""Make a folder ready to upload to a Hugging Face Docker Space (the full app on a server; Docker
+Spaces need a paid Hugging Face plan; see make_web.py for the free browser version).
 
     python deploy/make_space.py            -> creates space_upload/
 
